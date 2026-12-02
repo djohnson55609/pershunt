@@ -9,14 +9,14 @@ It is built one lesson at a time alongside hands-on labs in
 [`lessons/`](lessons/): each location is first explored by hand in Terminal,
 then a check for it is added to the tool.
 
-**Status:** Lessons 1–3 done.
+**Status:** Lessons 1–4 done.
 
 | Lesson | Location | Status |
 |--------|----------|--------|
 | 1 | User LaunchAgents (`~/Library/LaunchAgents`) | done |
 | 2 | System LaunchAgents and LaunchDaemons | done |
 | 3 | Shell startup files | done |
-| 4 | cron and periodic | planned |
+| 4 | cron and scheduled jobs | done |
 | 5 | Login Items and background items | planned |
 | 6 | Snapshots and diff | planned |
 
@@ -28,6 +28,7 @@ python3 pershunt.py --brief     # hide the explanations
 python3 pershunt.py --json      # machine-readable output
 python3 pershunt.py --only launchd
 python3 pershunt.py --only shell       # just the shell startup files
+python3 pershunt.py --only cron        # just cron and scheduled jobs
 python3 pershunt.py --include-system   # also read Apple's ~850 /System items
 ```
 
@@ -82,6 +83,13 @@ Flags are hints, not verdicts: plenty of legitimate software trips one.
 | System LaunchDaemons | `/Library/LaunchDaemons` | root (unless `UserName`) |
 | `/System …` (with `--include-system`) | `/System/Library/Launch*` | Apple's own |
 | Shell startup files | `~/.zshrc`, `~/.zprofile`, … and `/etc` versions (zsh and bash) | you / all users |
+| Cron and scheduled jobs | your `crontab`, `/etc/crontab`, `/etc/cron.d`, `periodic` (if present) | you / the job's user / root |
+
+Cron reports one finding **per scheduled job** (flagged or not — a job is
+itself a persistence entry). Each job's command is run through the same shell
+detectors above, plus cron-specific flags: `runs at every reboot` (`@reboot`)
+and a command whose program is in a temporary/shared folder. The `periodic`
+dirs are scanned only if they still exist (they were removed in current macOS).
 
 Shell findings are reported **per line**: each suspicious line is shown with
 when its file runs and why it was flagged — downloads-and-runs (`curl … | sh`),
@@ -103,6 +111,9 @@ sudo lab/cleanup_system.sh       # Lesson 2: remove system test items (needs sud
 
 lab/plant_shell_lines.sh         # Lesson 3: add marked lines to ~/.zshrc
 lab/cleanup_shell.sh             # Lesson 3: restore ~/.zshrc from its backup
+
+lab/plant_cron_job.sh            # Lesson 4: add a marked @reboot crontab line
+lab/cleanup_cron.sh              # Lesson 4: restore the crontab from its backup
 ```
 
 Safety rules for everything in `lab/`:
@@ -115,6 +126,9 @@ Safety rules for everything in `lab/`:
   has the privilege-escalation case to flag; the guide shows how to fix it.
 - The Lesson 3 lines are inert (defining an alias runs nothing); the script
   backs up `~/.zshrc` first and `cleanup_shell.sh` restores it exactly.
+- The Lesson 4 crontab line is inert (`@reboot` fires only at boot, and you
+  remove it first); the script backs up your crontab and `cleanup_cron.sh`
+  restores it (or removes it if you had none).
 
 ## Experiments (answers from the Lesson 2 labs)
 
