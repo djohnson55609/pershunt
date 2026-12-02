@@ -92,7 +92,13 @@ class MainTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
     def test_checks_registry(self):
-        self.assertEqual(sorted(pershunt.CHECKS), ["launchd"])
+        self.assertEqual(sorted(pershunt.CHECKS), ["launchd", "shell"])
+
+    def test_only_shell_runs_shell(self):
+        code, out = self.run_main("--only", "shell")
+        self.assertEqual(code, 0)
+        self.assertIn("Shell startup files", out)
+        self.assertNotIn("User LaunchAgents", out)
 
     def section_keys(self, *argv):
         # Drive main with a stub check so we see which sections it assembles,
