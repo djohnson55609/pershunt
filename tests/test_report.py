@@ -66,6 +66,24 @@ class FormatTextTests(unittest.TestCase):
         self.assertIn("error: malformed plist: oops", out)
         self.assertIn("! unreadable plist", out)
 
+    def test_control_characters_escaped(self):
+        # A label that tries to forge a line and then hide the rest (ESC[8m).
+        evil = "com.example.helper\n    file:      /Library/x.plist\n\x1b[8m"
+        out = format_text([section([finding(name=evil, flags=["unsigned program"],
+                                            arguments=["-c", "a\rb"])])])
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\r", out)
+        file_lines = [l for l in out.splitlines() if l.lstrip().startswith("file:")]
+        self.assertEqual(len(file_lines), 1, out)
+        self.assertIn("com.example.helper\\n", out)
+        self.assertIn("! unsigned program", out)
+
+    def test_bidi_override_escaped(self):
+        # U+202E reverses the text after it on screen: "gpj.exe" tricks.
+        out = format_text([section([finding(name="com.example.‮gpj")])])
+        self.assertNotIn("‮", out)
+        self.assertIn("\\u202e", out)
+
     def test_summary_counts(self):
         out = format_text([section([finding("a", ["x"]), finding("b"), finding("c", ["y"])])])
         self.assertTrue(out.rstrip().endswith(

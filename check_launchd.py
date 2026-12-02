@@ -1,6 +1,7 @@
 """Check launchd jobs (LaunchAgents and LaunchDaemons) for persistence."""
 
 import os
+import re
 from typing import Callable, List, Optional, Tuple
 
 from finding import Finding, Section
@@ -18,10 +19,18 @@ FLAG_APPLE_LABEL = "imitates an Apple label"
 FLAG_NO_PROGRAM = "no program specified"
 FLAG_UNREADABLE = "unreadable plist"
 
-TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/Users/Shared/")
-INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh",
-                "python", "python3", "perl", "ruby", "osascript"}
-INLINE_SWITCHES = {"-c", "-e"}
+# Lowercase: APFS ignores case, so /TMP/x runs the same file as /tmp/x.
+# /var/folders holds each user's $TMPDIR.
+TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/",
+                 "/var/folders/", "/private/var/folders/", "/users/shared/")
+
+# Interpreter name -> the switch letter that means "run the code that follows".
+# For shells that's -c; for them -e means "exit on error", which is harmless.
+INLINE_LETTER = {"sh": "c", "bash": "c", "zsh": "c", "dash": "c", "ksh": "c",
+                 "python": "c", "perl": "e", "ruby": "e", "osascript": "e",
+                 "node": "e", "php": "r"}
+# "python3.9" -> "python", "python2" -> "python", "bash" -> "bash"
+INTERPRETER_NAME = re.compile(r"^([a-z]+?)[0-9.]*$")
 SIGNATURE_FLAGS = {MISSING: FLAG_MISSING, UNSIGNED: FLAG_UNSIGNED, ADHOC: FLAG_ADHOC}
 
 USER_AGENTS_EXPLANATION = (
@@ -74,17 +83,40 @@ def describe_trigger(plist: dict) -> str:
 
 def _path_flags(program: str) -> List[str]:
     flags = []
-    if program.startswith(TEMP_PREFIXES):
+    # normpath turns "/tmp/../Users/x" into "/Users/x" before we judge it.
+    path = os.path.normpath(program)
+    if path.lower().startswith(TEMP_PREFIXES):
         flags.append(FLAG_TEMP_DIR)
-    folders = program.split("/")[:-1]  # every part except the file name
+    folders = path.split("/")[:-1]  # every part except the file name
     if any(part.startswith(".") and part not in (".", "..") for part in folders):
         flags.append(FLAG_HIDDEN_DIR)
     return flags
 
 
+def _skip_env(program: str, args: List[str]) -> Tuple[str, List[str]]:
+    """`/usr/bin/env [-i] [VAR=x] bash -c ...` really runs bash: look past env."""
+    if os.path.basename(program) != "env":
+        return program, args
+    for i, arg in enumerate(args):
+        if not arg.startswith("-") and "=" not in arg:
+            return arg, args[i + 1:]
+    return program, []
+
+
 def _inline_code(program: str, args: List[str]) -> bool:
-    return (os.path.basename(program) in INTERPRETERS
-            and any(arg in INLINE_SWITCHES for arg in args))
+    program, args = _skip_env(program, args)
+    match = INTERPRETER_NAME.match(os.path.basename(program))
+    letter = INLINE_LETTER.get(match.group(1)) if match else None
+    if letter is None:
+        return False
+    # Only switches before the first non-switch argument belong to the
+    # interpreter: in `python3 tool.py -c conf.ini`, -c belongs to tool.py.
+    for arg in args:
+        if not arg.startswith("-") or arg == "-":
+            return False
+        if not arg.startswith("--") and letter in arg[1:]:
+            return True  # covers -c, and combined forms like -lc or -ec
+    return False
 
 
 def _finding_from_plist(path: str, plist: dict, location: str,

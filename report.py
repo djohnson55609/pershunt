@@ -14,21 +14,34 @@ def _plural(n: int, word: str) -> str:
     return "{} {}{}".format(n, word, "" if n == 1 else "s")
 
 
+def _clean(text: str) -> str:
+    """Escape anything that isn't safely printable.
+
+    Plist text is attacker-controlled. Without this, a newline in a label can
+    forge report lines, and a terminal escape code (ESC[8m) can make the rest
+    of the report, flags included, invisible. U+202E can reverse text on screen.
+    """
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+        for ch in text
+    )
+
+
 def _format_finding(f: Finding) -> List[str]:
-    lines = ["  " + f.name, "    file:      " + f.source]
+    lines = ["  " + _clean(f.name), "    file:      " + _clean(f.source)]
     if f.program is not None:
         command = " ".join(shlex.quote(part) for part in [f.program] + f.arguments)
-        lines.append("    runs:      " + command)
+        lines.append("    runs:      " + _clean(command))
     if f.trigger:
-        lines.append("    trigger:   " + f.trigger)
+        lines.append("    trigger:   " + _clean(f.trigger))
     if f.program is not None or f.trigger:
         lines.append("    runs as:   " + f.runs_as)
     if f.signature:
         signed = f.signature + (" (" + f.signer + ")" if f.signer else "")
-        lines.append("    signature: " + signed)
+        lines.append("    signature: " + _clean(signed))
     if f.error:
-        lines.append("    error: " + f.error)
-    lines.extend("    ! " + flag for flag in f.flags)
+        lines.append("    error: " + _clean(f.error))
+    lines.extend("    ! " + _clean(flag) for flag in f.flags)
     return lines
 
 

@@ -147,6 +147,16 @@ class ScanLaunchDirTests(unittest.TestCase):
         self.assertEqual(bad.flags, [cl.FLAG_UNREADABLE])
         self.assertEqual(good.name, "com.example.good")
 
+    def test_bad_date_plist_does_not_stop_scan(self):
+        with open(os.path.join(self.dir, "aaa.plist"), "wb") as f:
+            f.write(b'<?xml version="1.0"?><plist version="1.0"><dict>'
+                    b"<key>Label</key><date>nope</date></dict></plist>")
+        self.agent("com.example.real", ["/tmp/evil"])
+        findings = self.scan()
+        self.assertEqual([f.name for f in findings], ["aaa.plist", "com.example.real"])
+        self.assertEqual(findings[0].flags, [cl.FLAG_UNREADABLE])
+        self.assertIn(cl.FLAG_TEMP_DIR, findings[1].flags)
+
     def test_array_root_plist_is_unreadable(self):
         self.write("list.plist", ["/bin/sh"])
         f = self.only()
@@ -164,6 +174,24 @@ class ScanLaunchDirTests(unittest.TestCase):
         for f in self.scan():
             self.assertIn(cl.FLAG_TEMP_DIR, f.flags, f.program)
 
+    def test_flag_temp_dir_ignores_case(self):
+        # APFS is case-insensitive: /TMP/evil runs the same file as /tmp/evil.
+        for i, prog in enumerate(["/TMP/evil", "/private/TMP/x", "/users/shared/x"]):
+            self.agent("com.example.c{}".format(i), [prog])
+        for f in self.scan():
+            self.assertIn(cl.FLAG_TEMP_DIR, f.flags, f.program)
+
+    def test_flag_per_user_temp_dir(self):
+        # $TMPDIR lives under /var/folders (= /private/var/folders).
+        for i, prog in enumerate(["/private/var/folders/ab/xyz/T/x", "/var/folders/ab/xyz/T/x"]):
+            self.agent("com.example.v{}".format(i), [prog])
+        for f in self.scan():
+            self.assertIn(cl.FLAG_TEMP_DIR, f.flags, f.program)
+
+    def test_dotdot_out_of_tmp_not_flagged(self):
+        self.agent("com.example.dd", ["/tmp/../Users/alice/app"])
+        self.assertNotIn(cl.FLAG_TEMP_DIR, self.only().flags)
+
     def test_flag_hidden_dir(self):
         self.agent("com.example.h", ["/Users/alice/.cache/x"])
         self.assertIn(cl.FLAG_HIDDEN_DIR, self.only().flags)
@@ -177,6 +205,38 @@ class ScanLaunchDirTests(unittest.TestCase):
         self.agent("com.example.osa", ["/usr/bin/osascript", "-e", "beep"])
         for f in self.scan():
             self.assertIn(cl.FLAG_INLINE, f.flags, f.name)
+
+    def assert_inline(self, args, expected=True):
+        self.agent("com.example.i", args)
+        flags = self.only().flags
+        os.remove(os.path.join(self.dir, "com.example.i.plist"))
+        if expected:
+            self.assertIn(cl.FLAG_INLINE, flags, args)
+        else:
+            self.assertNotIn(cl.FLAG_INLINE, flags, args)
+
+    def test_flag_inline_combined_switches(self):
+        self.assert_inline(["/bin/bash", "-lc", "curl x | sh"])
+        self.assert_inline(["/bin/sh", "-ec", "date"])
+
+    def test_flag_inline_via_env(self):
+        self.assert_inline(["/usr/bin/env", "sh", "-c", "date"])
+        self.assert_inline(["/usr/bin/env", "-i", "PATH=/bin", "bash", "-c", "date"])
+
+    def test_flag_inline_versioned_interpreter(self):
+        self.assert_inline(["/usr/bin/python3.9", "-c", "print(1)"])
+        self.assert_inline(["/usr/local/bin/python2.7", "-c", "print(1)"])
+
+    def test_flag_inline_node_and_php(self):
+        self.assert_inline(["/usr/local/bin/node", "-e", "1"])
+        self.assert_inline(["/usr/bin/php", "-r", "echo 1;"])
+
+    def test_option_after_script_not_inline(self):
+        self.assert_inline(["/usr/bin/python3", "/Users/alice/tool.py", "-c", "conf.ini"], False)
+
+    def test_bash_errexit_not_inline(self):
+        # For shells, -e means "stop on error", not "run this code".
+        self.assert_inline(["/bin/bash", "-e", "/Users/alice/run.sh"], False)
 
     def test_interpreter_running_a_file_not_inline(self):
         self.agent("com.example.py", ["/usr/bin/python3", "/Users/alice/tool.py"])

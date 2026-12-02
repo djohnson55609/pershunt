@@ -44,6 +44,17 @@ class LoadPlistTests(unittest.TestCase):
         with self.assertRaises(PlistError):
             load_plist(p)
 
+    def test_bad_date_raises(self):
+        # Python 3.9's plistlib raises AttributeError for this, not a parse error.
+        p = self.write_bytes(
+            "date.plist",
+            b'<?xml version="1.0"?><plist version="1.0"><dict>'
+            b"<key>Label</key><date>nope</date></dict></plist>",
+        )
+        with self.assertRaises(PlistError) as ctx:
+            load_plist(p)
+        self.assertIn("malformed", str(ctx.exception))
+
     def test_array_root_raises(self):
         p = self.write_plist("arr.plist", ["a"])
         with self.assertRaises(PlistError) as ctx:
