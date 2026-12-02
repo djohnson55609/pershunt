@@ -65,6 +65,22 @@ class AnalyzeLineTests(unittest.TestCase):
     def test_path_prepend_relative(self):
         self.assertFlag("export PATH=.:$PATH", cs.FLAG_PATH)
 
+    def test_other_path_vars_not_flagged(self):
+        # PATH= must match the PATH variable, not MANPATH/PYTHONPATH/etc.
+        self.assertNoFlag("export MANPATH=:$(manpath)", cs.FLAG_PATH)
+        self.assertNoFlag("export MANPATH=:/usr/local/share/man", cs.FLAG_PATH)
+        self.assertNoFlag("export PYTHONPATH=./src:$PYTHONPATH", cs.FLAG_PATH)
+        self.assertNoFlag("export DYLD_LIBRARY_PATH=/tmp/x:$DYLD_LIBRARY_PATH", cs.FLAG_PATH)
+
+    def test_zsh_array_path_prepend_flagged(self):
+        # The idiomatic zsh way to change PATH is the lowercase `path` array.
+        self.assertFlag("path=(/tmp $path)", cs.FLAG_PATH)
+        self.assertFlag("path=(/Users/Shared/bin $path)", cs.FLAG_PATH)
+
+    def test_zsh_array_path_append_not_flagged(self):
+        self.assertNoFlag("path+=(/opt/homebrew/bin)", cs.FLAG_PATH)
+        self.assertNoFlag("path=($path /opt/homebrew/bin)", cs.FLAG_PATH)
+
     def test_source_from_tmp(self):
         self.assertFlag(". /tmp/x.sh", cs.FLAG_SOURCE)
         self.assertFlag("source /Users/Shared/init.sh", cs.FLAG_SOURCE)

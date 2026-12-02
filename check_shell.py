@@ -49,21 +49,38 @@ def _strip_inline_comment(code: str) -> str:
     return code.split(" #", 1)[0].strip()
 
 
-def _flags_path(code: str) -> bool:
-    idx = code.find("PATH=")
-    if idx == -1:
-        return False
-    value = code[idx + len("PATH="):].strip().strip("\"'")
-    entries = value.split(":")
-    path_ref = [i for i, e in enumerate(entries) if "$PATH" in e or "${PATH}" in e]
-    prepended = entries[:path_ref[0]] if path_ref else entries
+# A real PATH assignment: PATH= at the start, after whitespace/;/&/|, or after
+# `export ` — but NOT as the tail of MANPATH=, PYTHONPATH=, DYLD_LIBRARY_PATH=, …
+_PATH_STRING = re.compile(r"(?:^|[;&|\s]|export\s+)PATH=(\S*)")
+# zsh's lowercase `path` array: path=(...) sets/prepends, path+=(...) appends.
+_PATH_ARRAY = re.compile(r"(?:^|[;&|\s])path(\+?=)\(([^)]*)\)")
+_PATH_REF = re.compile(r"\$\{?(PATH|path)\b")
+
+
+def _bad_prepend(entries: List[str]) -> bool:
+    """True if any directory searched before the existing $PATH is unusual."""
+    ref = [i for i, e in enumerate(entries) if _PATH_REF.search(e)]
+    prepended = entries[:ref[0]] if ref else entries
     for e in prepended:
+        e = e.strip("\"'")
         if e in ("", "."):
             return True
         if e.startswith(TEMP_PREFIXES):
             return True
         if not e.startswith("/") and not e.startswith("$"):
             return True  # a relative directory
+    return False
+
+
+def _flags_path(code: str) -> bool:
+    m = _PATH_STRING.search(code)
+    if m:
+        return _bad_prepend(m.group(1).strip("\"'").split(":"))
+    m = _PATH_ARRAY.search(code)
+    if m:
+        if m.group(1) == "+=":
+            return False  # appends to the end: searched last, not a shadow
+        return _bad_prepend(m.group(2).split())
     return False
 
 
