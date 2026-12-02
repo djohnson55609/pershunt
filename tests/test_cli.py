@@ -79,7 +79,8 @@ class MainTests(unittest.TestCase):
         code, out = self.run_main("--json")
         self.assertEqual(code, 0)
         data = json.loads(out)
-        self.assertEqual(data["sections"][0]["findings"][0]["name"], "com.example.x")
+        names = [f["name"] for s in data["sections"] for f in s["findings"]]
+        self.assertIn("com.example.x", names)
 
     def test_main_only_launchd(self):
         code, out = self.run_main("--only", "launchd")
@@ -92,13 +93,20 @@ class MainTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
     def test_checks_registry(self):
-        self.assertEqual(sorted(pershunt.CHECKS), ["launchd", "shell"])
+        self.assertEqual(sorted(pershunt.CHECKS), ["cron", "launchd", "shell"])
 
     def test_only_shell_runs_shell(self):
         code, out = self.run_main("--only", "shell")
         self.assertEqual(code, 0)
         self.assertIn("Shell startup files", out)
         self.assertNotIn("User LaunchAgents", out)
+
+    def test_only_cron_runs_cron(self):
+        code, out = self.run_main("--only", "cron")
+        self.assertEqual(code, 0)
+        self.assertIn("Cron and scheduled jobs", out)
+        self.assertNotIn("User LaunchAgents", out)
+        self.assertNotIn("Shell startup files", out)
 
     def section_keys(self, *argv):
         # Drive main with a stub check so we see which sections it assembles,
