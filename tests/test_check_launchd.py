@@ -2,6 +2,7 @@ import os
 import plistlib
 import tempfile
 import unittest
+from unittest import mock
 
 import check_launchd as cl
 from check_launchd import (
@@ -191,6 +192,29 @@ class ScanLaunchDirTests(unittest.TestCase):
     def test_dotdot_out_of_tmp_not_flagged(self):
         self.agent("com.example.dd", ["/tmp/../Users/alice/app"])
         self.assertNotIn(cl.FLAG_TEMP_DIR, self.only().flags)
+
+    def test_flag_relative_program(self):
+        self.signer.results["python3"] = ("unknown", "")
+        self.agent("com.example.rel", ["python3", "/Users/alice/tool.py"])
+        f = self.only()
+        self.assertIn(cl.FLAG_RELATIVE, f.flags)
+        self.assertNotIn(cl.FLAG_MISSING, f.flags)
+
+    def test_flag_symlink_into_temp(self):
+        # A harmless-looking path that is really a symlink into /tmp.
+        def fake_realpath(path):
+            return {"/Users/alice/bin/tool": "/private/tmp/evil"}.get(path, path)
+        with mock.patch("check_launchd.os.path.realpath", fake_realpath):
+            self.agent("com.example.ln", ["/Users/alice/bin/tool"])
+            flags = self.only().flags
+        self.assertEqual(flags.count(cl.FLAG_TEMP_DIR), 1)
+
+    def test_flag_symlink_into_hidden_dir(self):
+        def fake_realpath(path):
+            return {"/Users/alice/bin/tool": "/Users/alice/.x/tool"}.get(path, path)
+        with mock.patch("check_launchd.os.path.realpath", fake_realpath):
+            self.agent("com.example.ln", ["/Users/alice/bin/tool"])
+            self.assertIn(cl.FLAG_HIDDEN_DIR, self.only().flags)
 
     def test_flag_hidden_dir(self):
         self.agent("com.example.h", ["/Users/alice/.cache/x"])

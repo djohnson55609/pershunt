@@ -4,11 +4,16 @@
 Read-only: it never writes, loads or unloads anything.
 """
 
-import argparse
-import os
-import pwd
 import sys
-from typing import Callable, Dict, List, Mapping, Optional
+
+# Don't write __pycache__ folders: under sudo they'd be owned by root and left
+# in the project. This must run before our own modules are imported.
+sys.dont_write_bytecode = True
+
+import argparse  # noqa: E402
+import os  # noqa: E402
+import pwd  # noqa: E402
+from typing import Callable, Dict, List, Mapping, Optional  # noqa: E402
 
 from check_launchd import user_agents_section
 from finding import Section

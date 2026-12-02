@@ -18,6 +18,14 @@ for plist in "$HOME"/Library/LaunchAgents/com.pershunt.lab.*.plist; do
     removed=$((removed + 1))
 done
 
+# Jobs still loaded whose plist is already gone (deleted by hand without
+# bootout). launchctl list's third column is the label.
+for label in $(launchctl list | awk '$3 ~ /^com\.pershunt\.lab\./ { print $3 }'); do
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+    echo "unloaded $label"
+    removed=$((removed + 1))
+done
+
 if [ -d "$HOME/pershunt-lab" ]; then
     rm -r -- "$HOME/pershunt-lab"
     echo "removed $HOME/pershunt-lab"

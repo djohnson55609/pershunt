@@ -18,6 +18,7 @@ FLAG_LABEL_MISMATCH = "label does not match file name"
 FLAG_APPLE_LABEL = "imitates an Apple label"
 FLAG_NO_PROGRAM = "no program specified"
 FLAG_UNREADABLE = "unreadable plist"
+FLAG_RELATIVE = "relative program path"
 
 # Lowercase: APFS ignores case, so /TMP/x runs the same file as /tmp/x.
 # /var/folders holds each user's $TMPDIR.
@@ -82,14 +83,19 @@ def describe_trigger(plist: dict) -> str:
 
 
 def _path_flags(program: str) -> List[str]:
+    if not os.path.isabs(program):
+        return [FLAG_RELATIVE]
     flags = []
-    # normpath turns "/tmp/../Users/x" into "/Users/x" before we judge it.
-    path = os.path.normpath(program)
-    if path.lower().startswith(TEMP_PREFIXES):
-        flags.append(FLAG_TEMP_DIR)
-    folders = path.split("/")[:-1]  # every part except the file name
-    if any(part.startswith(".") and part not in (".", "..") for part in folders):
-        flags.append(FLAG_HIDDEN_DIR)
+    # Judge both the path as written (normpath turns "/tmp/../Users/x" into
+    # "/Users/x") and where it really leads once symlinks are followed: an
+    # innocent-looking /Users/alice/bin/tool can be a link into /tmp.
+    for path in (os.path.normpath(program), os.path.realpath(program)):
+        if path.lower().startswith(TEMP_PREFIXES) and FLAG_TEMP_DIR not in flags:
+            flags.append(FLAG_TEMP_DIR)
+        folders = path.split("/")[:-1]  # every part except the file name
+        hidden = any(p.startswith(".") and p not in (".", "..") for p in folders)
+        if hidden and FLAG_HIDDEN_DIR not in flags:
+            flags.append(FLAG_HIDDEN_DIR)
     return flags
 
 

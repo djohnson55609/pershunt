@@ -60,6 +60,17 @@ class CheckSignatureTests(unittest.TestCase):
         self.assertEqual(check_signature(self.missing, runner), ("missing", ""))
         self.assertEqual(runner.calls, [])
 
+    def test_relative_path_is_unknown(self):
+        # launchd doesn't resolve "python3" against the folder pershunt runs
+        # in, so we mustn't either: a file of that name here would be the
+        # wrong file to check.
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(os.path.dirname(self.binary))
+        runner = FakeRunner(output=APPLE_OUTPUT)
+        self.assertEqual(check_signature("prog", runner), ("unknown", ""))
+        self.assertEqual(runner.calls, [])
+
     def test_shebang_is_script(self):
         runner = FakeRunner(output=APPLE_OUTPUT)
         self.assertEqual(check_signature(self.script, runner), ("not-a-binary", ""))
@@ -97,6 +108,14 @@ class CheckSignatureTests(unittest.TestCase):
     def test_no_authority_is_unknown(self):
         runner = FakeRunner(1, "something unexpected\n")
         self.assertEqual(check_signature(self.binary, runner), ("unknown", ""))
+
+
+class RunCommandTests(unittest.TestCase):
+    def test_tolerates_invalid_utf8_output(self):
+        # \377 is never valid UTF-8; decoding must not raise.
+        code, output = signing.run_command(["/bin/sh", "-c", "printf 'a\\377b' >&2"])
+        self.assertEqual(code, 0)
+        self.assertTrue(output.startswith("a") and output.endswith("b"), output)
 
 
 class ConstantsTests(unittest.TestCase):

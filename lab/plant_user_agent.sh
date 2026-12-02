@@ -38,6 +38,9 @@ cat > "$PLIST" <<EOF
 EOF
 
 plutil -lint "$PLIST"
+# If it's already loaded from an earlier run, unload it first; bootstrap
+# refuses to load a job twice. The error when it isn't loaded is ignored.
+launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 echo "planted $PLIST"
