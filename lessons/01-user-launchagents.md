@@ -21,11 +21,16 @@ login session**. The ones in your own folder,
 are loaded automatically every time you log in, and **you need no admin
 rights to add one**. That last part is why attackers love this folder.
 
-Check it now (it should be empty on your Mac):
+Check it now:
 
 ```bash
 ls -la ~/Library/LaunchAgents
 ```
+
+On a Mac where no app has ever installed a LaunchAgent, this prints
+`No such file or directory`: macOS only creates the folder the first time
+something needs it. A missing folder is itself a finding: nothing has ever
+persisted here.
 
 ## 2. What you already know
 
@@ -62,11 +67,16 @@ Every command below is something you type yourself. The test agent does only
 one thing: append the current date to a log file, so you can *prove* it ran.
 Its label starts with `com.pershunt.lab.` so it's easy to find and remove.
 
-### 4.1 Make the proof folder
+### 4.1 Make the folders
 
 ```bash
-mkdir -p ~/pershunt-lab
+mkdir -p ~/pershunt-lab ~/Library/LaunchAgents
 ```
+
+`-p` creates any missing parent folders and doesn't complain if a folder
+already exists. The first is where the proof log goes; the second is the
+LaunchAgents folder itself, in case it doesn't exist yet (see section 1).
+An attacker's installer does exactly this same `mkdir -p` step.
 
 ### 4.2 Find your home folder's full path
 
