@@ -96,7 +96,7 @@ Defining those aliases runs nothing. The `export PATH` line *does* take effect
 in a new shell, but having `/tmp` on your PATH briefly is harmless here, and
 you'll restore it in a moment.
 
-### 3.3 Prove the file is read, then scan
+### 3.3 Prove the file is read, then read it like the tool will
 
 Open a new terminal tab (or re-run the file in this one):
 
@@ -104,15 +104,22 @@ Open a new terminal tab (or re-run the file in this one):
 source ~/.zshrc
 ```
 
+The aliases now exist (`alias getit` will print the definition), proving the
+file ran. Now pick out the planted lines the way a scanner has to:
+
 ```bash
-cd ~/Projects/pershunt
-python3 pershunt.py --only shell
+grep -n 'pershunt-lab' ~/.zshrc
 ```
 
-Under **Shell startup files** you should see four findings against
-`~/.zshrc`, each with its line and a flag: *downloads and runs code*,
-*possible reverse shell*, *overrides a command*, and *prepends PATH with an
-unusual directory*.
+Read each of the four lines and name the risk yourself:
+
+- `getit` — **downloads and runs code** (`curl … | sh`).
+- `rsh` — a **reverse shell** (`/dev/tcp/…`).
+- `sudo` — **overrides a command** (a fake `sudo`).
+- the `export PATH` — **prepends PATH with an unusual directory** (`/tmp` first).
+
+You'll build the check that finds these automatically in the rest of this
+lesson, and run it against exactly this file at the end.
 
 ### 3.4 Restore exactly
 
@@ -130,12 +137,6 @@ grep pershunt-lab ~/.zshrc; ls ~/.zshrc.pershunt-bak 2>&1
 
 (If you opened a new tab in 3.3, close it — its PATH still has `/tmp`. New
 terminals will be clean.)
-
-Re-scan to confirm the findings are gone:
-
-```bash
-python3 pershunt.py --only shell
-```
 
 ## 4. Where heuristics meet reality
 
