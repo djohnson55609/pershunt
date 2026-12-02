@@ -65,17 +65,26 @@ a log in your home folder. You remove it at the end.
 
 ```bash
 mkdir -p ~/pershunt-lab
-cat > ~/pershunt-lab/rootjob.sh <<'EOF'
+cat > ~/pershunt-lab/rootjob.sh <<EOF
 #!/bin/sh
-echo "$(date): I am $(whoami)" >> "$HOME/pershunt-lab/proof.log"
+echo "\$(date): I am \$(whoami)" >> "$HOME/pershunt-lab/proof.log"
 EOF
 chmod +x ~/pershunt-lab/rootjob.sh
 echo "$HOME/pershunt-lab/rootjob.sh"
+cat ~/pershunt-lab/rootjob.sh
 ```
 
-Note that last path — you'll paste it into the plist. (A daemon runs as root,
-so inside it `$HOME` would be root's home, not yours. Writing the full path
-to *your* folder is deliberate: it's what sets up the weakness you'll see.)
+Read that last `cat` carefully. The log path is your **real** home folder,
+written out in full (e.g. `/Users/you/pershunt-lab/proof.log`), while
+`$(date)` and `$(whoami)` are still there literally, to run later.
+
+Why the full path and not `$HOME`? A daemon runs as **root**, so when it runs
+this script, `$HOME` would be *root's* home (`/var/root`), not yours — and the
+log would land somewhere you can't even see, or fail silently. The trick above
+is an **unquoted** heredoc (`<<EOF`, no quotes): the shell expands `$HOME` now,
+as *you*, baking your path in, but the backslashes keep `\$(date)` and
+`\$(whoami)` for run time. (Lesson 1 baked the path straight into the plist for
+the same reason.)
 
 ### 3.2 Write the daemon plist (as root)
 
@@ -126,10 +135,13 @@ That script is in *your* home folder, owned by *you*. You can edit it — and
 root runs it. Prove it:
 
 ```bash
-echo 'echo "$(date): edited by $(whoami), ran as root" >> "$HOME/pershunt-lab/proof.log"' >> ~/pershunt-lab/rootjob.sh
+echo "echo \"\$(date): edited by \$(whoami), ran as root\" >> \"$HOME/pershunt-lab/proof.log\"" >> ~/pershunt-lab/rootjob.sh
 sudo launchctl kickstart -k system/com.pershunt.lab.rootd
 cat ~/pershunt-lab/proof.log
 ```
+
+(Same path trick as before: `$HOME` expands now, as you, so the new line
+points at the same real log; `\$(date)` and `\$(whoami)` run later, as root.)
 
 `kickstart -k` restarts the job. The new line shows your edit executing with
 root's identity. Nothing here is harmful — it only writes to a log — but if
