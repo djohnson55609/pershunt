@@ -199,9 +199,18 @@ launchctl bootout gui/$(id -u)/com.pershunt.lab.bare
 rm ~/Library/LaunchAgents/com.pershunt.lab.bare.plist
 ```
 
-Does `print` show it resolving `true` to a path, or does it error? **Record
-the answer here:** ________. (This tells us whether `pershunt` calling a bare
-name "missing" is right, or whether launchd would have found it on `PATH`.)
+Does `print` show it resolving `true` to a path, or does it error?
+
+**Answer:** launchd **does** search a `PATH` of its own —
+`/usr/bin:/bin:/usr/sbin:/sbin` — for a bare name. `true` ran and exited 0;
+a made-up name (`definitely_not_a_real_binary_xyz`) loaded but exited
+`78: EX_CONFIG`, launchd's "couldn't find/exec it". So a bare `ProgramArguments[0]`
+is not automatically broken: if it's on that standard PATH, it runs.
+
+Because of this, `pershunt` flags a non-absolute program as
+`relative program path` (it's unusual and worth a look) and reports its
+signature as `unknown` rather than `missing` — launchd might well resolve it,
+so we don't claim the program is absent.
 
 ### 4.2 Does launchd load a symlinked plist?
 
@@ -223,9 +232,14 @@ rm ~/Library/LaunchAgents/com.pershunt.lab.link.plist
 rm -r ~/pershunt-lab
 ```
 
-Did `bootstrap` succeed (exit 0) or refuse? **Record the answer here:**
-________. (If launchd loads symlinked plists, `pershunt` is right to follow
-them; if it refuses, a symlink in that folder is itself suspicious.)
+Did `bootstrap` succeed (exit 0) or refuse?
+
+**Answer:** launchd **does** load a symlinked plist — `bootstrap` returned 0
+and the job ran. So `pershunt` is right to follow symlinks: it scans a
+symlinked plist like any other, and when it judges the program path it looks
+through symlinks too (that's the `os.path.realpath` step from the Lesson 1
+fixes). A symlink in a Launch folder that points somewhere a non-root user can
+write is itself worth noticing — a possible later flag.
 
 ## 5. Check yourself
 
