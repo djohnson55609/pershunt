@@ -1,0 +1,88 @@
+import io
+import json
+import os
+import plistlib
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from types import SimpleNamespace
+
+import pershunt
+from pershunt import main, real_home
+
+
+def fake_signer(path):
+    return ("apple", "Software Signing")
+
+
+class RealHomeTests(unittest.TestCase):
+    def test_real_home_normal_user(self):
+        self.assertEqual(real_home(environ={}, euid=501),
+                         os.path.expanduser("~"))
+
+    def test_real_home_under_sudo(self):
+        lookup = lambda name: SimpleNamespace(pw_dir="/Users/" + name)
+        home = real_home(environ={"SUDO_USER": "alice"}, euid=0, getpwnam=lookup)
+        self.assertEqual(home, "/Users/alice")
+
+    def test_real_home_root_without_sudo_user(self):
+        self.assertEqual(real_home(environ={}, euid=0), os.path.expanduser("~"))
+
+    def test_sudo_user_ignored_when_not_root(self):
+        lookup = lambda name: SimpleNamespace(pw_dir="/Users/" + name)
+        home = real_home(environ={"SUDO_USER": "alice"}, euid=501, getpwnam=lookup)
+        self.assertEqual(home, os.path.expanduser("~"))
+
+
+class MainTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        agents = os.path.join(self.home, "Library", "LaunchAgents")
+        os.makedirs(agents)
+        with open(os.path.join(agents, "com.example.x.plist"), "wb") as f:
+            plistlib.dump({"Label": "com.example.x",
+                           "ProgramArguments": ["/usr/bin/true"]}, f)
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main(list(argv), home=self.home, signer=fake_signer)
+        return code, out.getvalue()
+
+    def test_main_default_prints_report(self):
+        code, out = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("com.example.x", out)
+        self.assertIn("systemd", out)  # explanation shown by default
+        self.assertIn("1 item, 0 flagged.", out)
+
+    def test_main_brief(self):
+        code, out = self.run_main("--brief")
+        self.assertEqual(code, 0)
+        self.assertIn("com.example.x", out)
+        self.assertNotIn("systemd", out)
+
+    def test_main_json(self):
+        code, out = self.run_main("--json")
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual(data["sections"][0]["findings"][0]["name"], "com.example.x")
+
+    def test_main_only_launchd(self):
+        code, out = self.run_main("--only", "launchd")
+        self.assertEqual(code, 0)
+        self.assertIn("User LaunchAgents", out)
+
+    def test_main_bad_only_exits(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            self.run_main("--only", "nope")
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_checks_registry(self):
+        self.assertEqual(sorted(pershunt.CHECKS), ["launchd"])
+
+
+if __name__ == "__main__":
+    unittest.main()
