@@ -5,7 +5,7 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from finding import Finding, Section
-from permissions import writable_by_non_root
+from permissions import replaceable_by_non_root
 from plists import PlistError, load_plist
 from signing import ADHOC, MISSING, UNSIGNED, check_signature
 
@@ -80,13 +80,17 @@ def program_and_args(plist: dict) -> Tuple[Optional[str], List[str]]:
     return None, []
 
 
-def describe_trigger(plist: dict) -> str:
-    """Say in plain words when launchd will run this job."""
+def describe_trigger(plist: dict, at_load_label: str = "at load (login)") -> str:
+    """Say in plain words when launchd will run this job.
+
+    `at_load_label` lets a daemon say "at load (boot)" rather than "(login)":
+    a daemon is loaded at boot, an agent at the user's login.
+    """
     parts = []
     if plist.get("Disabled") is True:
         parts.append("disabled")
     if plist.get("RunAtLoad") is True:
-        parts.append("at load (login)")
+        parts.append(at_load_label)
     keep_alive = plist.get("KeepAlive")
     if keep_alive is True or isinstance(keep_alive, dict):
         parts.append("kept alive")
@@ -168,7 +172,7 @@ def _root_runs_writable_file(plist_path: str, program: Optional[str],
 
 def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
                         signer: Callable, check_labels: bool = True,
-                        writable: Callable = writable_by_non_root) -> Finding:
+                        writable: Callable = replaceable_by_non_root) -> Finding:
     filename = os.path.basename(path)
     label = plist.get("Label")
     label = str(label) if label is not None else ""
@@ -179,10 +183,12 @@ def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
     if username is not None:
         runs_as = str(username)
 
+    # A daemon is loaded at boot; an agent at the user's login.
+    at_load = "at load (boot)" if "launchdaemon" in location.lower() else "at load (login)"
     finding = Finding(
         location=location, source=path, name=label or filename,
         program=program, arguments=args,
-        trigger=describe_trigger(plist), runs_as=runs_as,
+        trigger=describe_trigger(plist, at_load), runs_as=runs_as,
     )
 
     if program is None:
@@ -210,7 +216,7 @@ def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
 
 def scan_launch_dir(directory: str, location: str, runs_as: str,
                     signer: Callable = check_signature, check_labels: bool = True,
-                    writable: Callable = writable_by_non_root) -> List[Finding]:
+                    writable: Callable = replaceable_by_non_root) -> List[Finding]:
     """One Finding per .plist file in `directory`. A missing folder means none."""
     try:
         names = sorted(os.listdir(directory))

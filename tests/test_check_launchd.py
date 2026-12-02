@@ -391,6 +391,20 @@ class SystemDaemonTests(unittest.TestCase):
                                    FakeSigner(), writable=FakeWritable([script]))
         self.assertIn(cl.FLAG_WRITABLE_NONROOT, findings[0].flags)
 
+    def test_default_writable_check_is_parent_aware(self):
+        # The writable check wired into the scanner must be the parent-dir-aware
+        # one, so a safe file in a user-writable folder is still caught.
+        import inspect
+        import permissions
+        for fn in (cl._finding_from_plist, cl.scan_launch_dir):
+            default = inspect.signature(fn).parameters["writable"].default
+            self.assertIs(default, permissions.replaceable_by_non_root)
+
+    def test_daemon_run_at_load_says_boot(self):
+        f = self.daemon(RunAtLoad=True)
+        self.assertIn("at load (boot)", f.trigger)
+        self.assertNotIn("login", f.trigger)
+
     def test_no_writable_flag_for_inline_code_arg(self):
         # `/bin/sh -c "code"` has no file argument to be writable.
         f = self.daemon(program="/bin/sh")

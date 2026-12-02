@@ -35,3 +35,27 @@ def writable_by_non_root(path: str, stat_fn: Callable = os.stat) -> bool:
     if mode & stat_module.S_IWOTH:
         return True
     return False
+
+
+def replaceable_by_non_root(path: str, stat_fn: Callable = os.stat) -> bool:
+    """True if a non-root user could change what lives at `path`.
+
+    Stronger than writable_by_non_root: besides writing the file in place, a
+    non-root user can delete and recreate a file if they can write its parent
+    directory. That's the most common macOS privilege-escalation setup — a
+    root-owned program in a user-owned folder. The sticky bit is the exception:
+    in a sticky directory (like /tmp) only a file's owner may remove it, so a
+    root-owned file there is not replaceable.
+    """
+    if writable_by_non_root(path, stat_fn):
+        return True
+
+    parent = os.path.dirname(path.rstrip("/")) or "/"
+    if not writable_by_non_root(parent, stat_fn):
+        return False
+    try:
+        if stat_fn(parent).st_mode & stat_module.S_ISVTX:
+            return False
+    except OSError:
+        return False
+    return True

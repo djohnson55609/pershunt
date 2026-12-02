@@ -1,12 +1,23 @@
+import stat as stat_module
 import unittest
 from types import SimpleNamespace
 
-from permissions import writable_by_non_root
+from permissions import replaceable_by_non_root, writable_by_non_root
 
 
 def stat(uid, gid, mode):
     """A fake os.stat result with just the fields the check reads."""
     return lambda path: SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=mode)
+
+
+def stat_map(entries):
+    """A fake os.stat keyed by path: {path: (uid, gid, mode)}; missing -> ENOENT."""
+    def _stat(path):
+        if path not in entries:
+            raise FileNotFoundError(path)
+        uid, gid, mode = entries[path]
+        return SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=mode)
+    return _stat
 
 
 def raises(exc):
@@ -46,6 +57,36 @@ class WritableByNonRootTests(unittest.TestCase):
 
     def test_unstattable_permission_denied_is_false(self):
         self.assertFalse(writable_by_non_root("/x", raises(PermissionError())))
+
+
+STICKY = stat_module.S_ISVTX
+
+
+class ReplaceableByNonRootTests(unittest.TestCase):
+    def test_writable_file_is_replaceable(self):
+        # If the file itself is writable, the parent doesn't matter.
+        fake = stat_map({"/d/f": (501, 0, 0o644), "/d": (0, 0, 0o755)})
+        self.assertTrue(replaceable_by_non_root("/d/f", fake))
+
+    def test_safe_file_in_writable_parent_is_replaceable(self):
+        # Root-owned read-only file, but a user owns the folder: they can
+        # delete and recreate it. This is the common privesc case.
+        fake = stat_map({"/d/f": (0, 0, 0o644), "/d": (501, 0, 0o755)})
+        self.assertTrue(replaceable_by_non_root("/d/f", fake))
+
+    def test_safe_file_in_sticky_writable_parent_is_safe(self):
+        # A sticky world-writable dir (like /tmp): you can't delete a file
+        # you don't own, so a root-owned file there is not replaceable.
+        fake = stat_map({"/d/f": (0, 0, 0o644), "/d": (0, 0, 0o777 | STICKY)})
+        self.assertFalse(replaceable_by_non_root("/d/f", fake))
+
+    def test_safe_file_in_safe_parent_is_safe(self):
+        fake = stat_map({"/d/f": (0, 0, 0o644), "/d": (0, 0, 0o755)})
+        self.assertFalse(replaceable_by_non_root("/d/f", fake))
+
+    def test_unstattable_parent_is_safe(self):
+        fake = stat_map({"/d/f": (0, 0, 0o644)})  # "/d" missing
+        self.assertFalse(replaceable_by_non_root("/d/f", fake))
 
 
 if __name__ == "__main__":
