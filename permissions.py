@@ -23,13 +23,15 @@ def writable_by_non_root(path: str, stat_fn: Callable = os.stat) -> bool:
     except OSError:
         return False
 
-    # A non-root owner controls the file (they can chmod it at will).
-    if info.st_uid != 0:
+    mode = info.st_mode
+    # Writable as it currently stands by a non-root user. We check the actual
+    # write bits, not just ownership: a read-only file owned by a system
+    # account (e.g. /usr/sbin/uucico, owned by _uucp, mode 0555 and SIP-locked)
+    # is not something a user can change, even though its owner isn't root.
+    if info.st_uid != 0 and (mode & stat_module.S_IWUSR):
         return True
-    # Group-writable, and the group isn't root/wheel: members can write.
-    if (info.st_mode & stat_module.S_IWGRP) and info.st_gid != 0:
+    if info.st_gid != 0 and (mode & stat_module.S_IWGRP):
         return True
-    # World-writable: anyone can write.
-    if info.st_mode & stat_module.S_IWOTH:
+    if mode & stat_module.S_IWOTH:
         return True
     return False

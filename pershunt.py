@@ -15,15 +15,15 @@ import os  # noqa: E402
 import pwd  # noqa: E402
 from typing import Callable, Dict, List, Mapping, Optional  # noqa: E402
 
-from check_launchd import user_agents_section
+from check_launchd import launchd_sections
 from finding import Section
 from report import format_text, to_json
 from signing import check_signature
 
-# Each check takes (home, signer) and returns its Sections.
+# Each check takes (home, signer, include_system) and returns its Sections.
 # Later lessons add "shell", "cron" and "btm".
-CHECKS: Dict[str, Callable[[str, Callable], List[Section]]] = {
-    "launchd": lambda home, signer: [user_agents_section(home, signer)],
+CHECKS: Dict[str, Callable[[str, Callable, bool], List[Section]]] = {
+    "launchd": launchd_sections,
 }
 
 
@@ -49,6 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="print machine-readable JSON instead of text")
     parser.add_argument("--only", choices=sorted(CHECKS),
                         help="run just one check")
+    parser.add_argument("--include-system", action="store_true",
+                        help="also scan Apple's items under /System (read-only)")
     return parser
 
 
@@ -61,7 +63,7 @@ def main(argv: Optional[List[str]] = None, home: Optional[str] = None,
     names = [args.only] if args.only else sorted(CHECKS)
     sections: List[Section] = []
     for name in names:
-        sections.extend(CHECKS[name](home, signer))
+        sections.extend(CHECKS[name](home, signer, args.include_system))
 
     print(to_json(sections) if args.json else format_text(sections, brief=args.brief))
     return 0

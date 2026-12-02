@@ -83,6 +83,39 @@ class MainTests(unittest.TestCase):
     def test_checks_registry(self):
         self.assertEqual(sorted(pershunt.CHECKS), ["launchd"])
 
+    def section_keys(self, *argv):
+        # Drive main with a stub check so we see which sections it assembles,
+        # without depending on the real /Library or /System folders.
+        captured = {}
+
+        def stub(home, signer, include_system):
+            from finding import Section
+            keys = ["user-launchagents", "system-launchagents", "system-launchdaemons"]
+            if include_system:
+                keys += ["system-library-launchagents", "system-library-launchdaemons"]
+            captured["keys"] = keys
+            return [Section(k, k, "", []) for k in keys]
+
+        import io
+        from contextlib import redirect_stdout
+        old = pershunt.CHECKS.copy()
+        pershunt.CHECKS["launchd"] = stub
+        self.addCleanup(lambda: pershunt.CHECKS.update(old))
+        with redirect_stdout(io.StringIO()):
+            pershunt.main(list(argv), home=self.home, signer=fake_signer)
+        return captured["keys"]
+
+    def test_default_excludes_system(self):
+        self.assertEqual(self.section_keys(),
+                         ["user-launchagents", "system-launchagents",
+                          "system-launchdaemons"])
+
+    def test_include_system_adds_sections(self):
+        self.assertEqual(len(self.section_keys("--include-system")), 5)
+
+    def test_only_launchd_include_system_composes(self):
+        self.assertEqual(len(self.section_keys("--only", "launchd", "--include-system")), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

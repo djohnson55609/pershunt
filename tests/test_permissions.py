@@ -22,9 +22,14 @@ class WritableByNonRootTests(unittest.TestCase):
     def test_root_owned_0755_is_safe(self):
         self.assertFalse(writable_by_non_root("/x", stat(0, 0, 0o755)))
 
-    def test_non_root_owner_is_writable(self):
-        # A non-root owner can chmod their own file, so owning it is enough.
+    def test_non_root_owner_with_write_bit_is_writable(self):
+        # user-owned, owner can write (e.g. the lab's 0755 script).
         self.assertTrue(writable_by_non_root("/x", stat(501, 0, 0o644)))
+
+    def test_non_root_owner_without_write_bit_is_safe(self):
+        # Real case: /usr/sbin/uucico is owned by _uucp (uid 4) but mode 0555,
+        # read-only and SIP-restricted. Owning it != being able to write it.
+        self.assertFalse(writable_by_non_root("/x", stat(4, 0, 0o555)))
 
     def test_world_writable_is_writable(self):
         self.assertTrue(writable_by_non_root("/x", stat(0, 0, 0o646)))
