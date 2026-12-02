@@ -37,6 +37,20 @@ def writable_by_non_root(path: str, stat_fn: Callable = os.stat) -> bool:
     return False
 
 
+def writable_by_others(path: str, stat_fn: Callable = os.stat) -> bool:
+    """True if anyone other than the file's owner can write it.
+
+    For a startup file, the owner editing their own file is expected; the risk
+    is that a *different* user can. So this looks only at the group- and
+    other-write bits, not ownership.
+    """
+    try:
+        mode = stat_fn(path).st_mode
+    except OSError:
+        return False
+    return bool(mode & (stat_module.S_IWGRP | stat_module.S_IWOTH))
+
+
 def replaceable_by_non_root(path: str, stat_fn: Callable = os.stat) -> bool:
     """True if a non-root user could change what lives at `path`.
 

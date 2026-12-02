@@ -2,7 +2,11 @@ import stat as stat_module
 import unittest
 from types import SimpleNamespace
 
-from permissions import replaceable_by_non_root, writable_by_non_root
+from permissions import (
+    replaceable_by_non_root,
+    writable_by_non_root,
+    writable_by_others,
+)
 
 
 def stat(uid, gid, mode):
@@ -60,6 +64,28 @@ class WritableByNonRootTests(unittest.TestCase):
 
 
 STICKY = stat_module.S_ISVTX
+
+
+class WritableByOthersTests(unittest.TestCase):
+    # For a startup file, the owner editing their own file is normal; the risk
+    # is someone ELSE being able to. So this judges group/other write only.
+    def test_owner_only_write_is_safe(self):
+        self.assertFalse(writable_by_others("/x", stat(501, 20, 0o644)))
+
+    def test_group_writable_flagged(self):
+        self.assertTrue(writable_by_others("/x", stat(501, 20, 0o664)))
+
+    def test_world_writable_flagged(self):
+        self.assertTrue(writable_by_others("/x", stat(0, 0, 0o666)))
+
+    def test_owner_write_only_even_if_non_root(self):
+        # 0644 user-owned dotfile: writable_by_non_root says True (owner can
+        # write), but writable_by_others says False (no one else can).
+        self.assertTrue(writable_by_non_root("/x", stat(501, 20, 0o644)))
+        self.assertFalse(writable_by_others("/x", stat(501, 20, 0o644)))
+
+    def test_unstattable_is_false(self):
+        self.assertFalse(writable_by_others("/x", raises(FileNotFoundError())))
 
 
 class ReplaceableByNonRootTests(unittest.TestCase):
