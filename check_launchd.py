@@ -147,15 +147,23 @@ def _inline_code(program: str, args: List[str]) -> bool:
 
 
 def _root_runs_writable_file(plist_path: str, program: Optional[str],
-                             writable: Callable) -> bool:
-    """True if a root job's own plist, or the program it runs, is non-root writable."""
-    if writable(plist_path):
-        return True
-    # Only an absolute program names a specific file to check. A relative name
-    # like "true" is resolved by launchd on PATH; os.stat here would be wrong.
-    if program and os.path.isabs(program) and writable(program):
-        return True
-    return False
+                             args: List[str], writable: Callable) -> bool:
+    """True if anything a root job runs is writable by a non-root user:
+    its own plist, the program, or a file it is handed as an argument.
+
+    The argument case matters because an interpreter (``/bin/sh``, ``python``)
+    is itself root-owned and safe, while the script it runs — passed as an
+    argument — is the thing that actually executes as root.
+    """
+    candidates = [plist_path]
+    # Only an absolute path names a specific file. A relative name like "true"
+    # is resolved by launchd on PATH; os.stat here would be wrong.
+    if program and os.path.isabs(program):
+        candidates.append(program)
+    for arg in args:
+        if os.path.isabs(arg) and os.path.exists(arg):
+            candidates.append(arg)
+    return any(writable(c) for c in candidates)
 
 
 def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
@@ -195,7 +203,7 @@ def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
         if label.startswith("com.apple."):
             finding.flags.append(FLAG_APPLE_LABEL)
 
-    if finding.runs_as == "root" and _root_runs_writable_file(path, program, writable):
+    if finding.runs_as == "root" and _root_runs_writable_file(path, program, args, writable):
         finding.flags.append(FLAG_WRITABLE_NONROOT)
     return finding
 

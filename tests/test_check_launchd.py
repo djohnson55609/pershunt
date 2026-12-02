@@ -376,6 +376,32 @@ class SystemDaemonTests(unittest.TestCase):
     def test_no_writable_flag_for_safe_daemon(self):
         self.assertNotIn(cl.FLAG_WRITABLE_NONROOT, self.daemon().flags)
 
+    def test_writable_flag_follows_interpreter_script_argument(self):
+        # The real Lesson 2 case: program is /bin/sh (root-owned, Apple), and
+        # the user-writable thing is the SCRIPT it runs, passed as an argument.
+        # Only the script is "writable" here, so the flag must come from the
+        # argument, not from the plist or /bin/sh.
+        script = os.path.join(self.dir, "rootjob.sh")
+        with open(script, "w") as f:
+            f.write("#!/bin/sh\necho hi\n")
+        self.write("com.example.d.plist",
+                   {"Label": "com.example.d",
+                    "ProgramArguments": ["/bin/sh", script]})
+        findings = scan_launch_dir(self.dir, "system-launchdaemons", "root",
+                                   FakeSigner(), writable=FakeWritable([script]))
+        self.assertIn(cl.FLAG_WRITABLE_NONROOT, findings[0].flags)
+
+    def test_no_writable_flag_for_inline_code_arg(self):
+        # `/bin/sh -c "code"` has no file argument to be writable.
+        f = self.daemon(program="/bin/sh")
+        # rebuild with an inline arg
+        self.write("com.example.i.plist",
+                   {"Label": "com.example.i", "ProgramArguments": ["/bin/sh", "-c", "date"]})
+        findings = scan_launch_dir(self.dir, "x", "root", FakeSigner(),
+                                   writable=FakeWritable())
+        got = [f for f in findings if f.name == "com.example.i"][0]
+        self.assertNotIn(cl.FLAG_WRITABLE_NONROOT, got.flags)
+
     def test_writable_flag_only_when_root(self):
         plist = os.path.join(self.dir, "com.example.d.plist")
         f = self.daemon(UserName="_spotlight", writable=FakeWritable([plist]))
