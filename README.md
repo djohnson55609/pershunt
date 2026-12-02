@@ -9,13 +9,13 @@ It is built one lesson at a time alongside hands-on labs in
 [`lessons/`](lessons/): each location is first explored by hand in Terminal,
 then a check for it is added to the tool.
 
-**Status:** Lessons 1–2 done.
+**Status:** Lessons 1–3 done.
 
 | Lesson | Location | Status |
 |--------|----------|--------|
 | 1 | User LaunchAgents (`~/Library/LaunchAgents`) | done |
 | 2 | System LaunchAgents and LaunchDaemons | done |
-| 3 | Shell startup files | planned |
+| 3 | Shell startup files | done |
 | 4 | cron and periodic | planned |
 | 5 | Login Items and background items | planned |
 | 6 | Snapshots and diff | planned |
@@ -27,6 +27,7 @@ python3 pershunt.py             # full report, with explanations
 python3 pershunt.py --brief     # hide the explanations
 python3 pershunt.py --json      # machine-readable output
 python3 pershunt.py --only launchd
+python3 pershunt.py --only shell       # just the shell startup files
 python3 pershunt.py --include-system   # also read Apple's ~850 /System items
 ```
 
@@ -72,7 +73,7 @@ Sample output, with the Lesson 1 test agent planted:
 
 Flags are hints, not verdicts: plenty of legitimate software trips one.
 
-### Locations scanned (Lessons 1–2)
+### Locations scanned (Lessons 1–3)
 
 | Section | Folder | Runs as |
 |---------|--------|---------|
@@ -80,6 +81,14 @@ Flags are hints, not verdicts: plenty of legitimate software trips one.
 | System LaunchAgents | `/Library/LaunchAgents` | each user |
 | System LaunchDaemons | `/Library/LaunchDaemons` | root (unless `UserName`) |
 | `/System …` (with `--include-system`) | `/System/Library/Launch*` | Apple's own |
+| Shell startup files | `~/.zshrc`, `~/.zprofile`, … and `/etc` versions (zsh and bash) | you / all users |
+
+Shell findings are reported **per line**: each suspicious line is shown with
+when its file runs and why it was flagged — downloads-and-runs (`curl … | sh`),
+decode/eval of hidden code, a `/dev/tcp` reverse shell, an override of an auth
+command (a fake `sudo`/`ssh`), a background launch, a `PATH` prepended with an
+unusual directory, a `source` from a temp/shared location, or a startup file
+writable by other users.
 
 ## Labs
 
@@ -91,6 +100,9 @@ lab/cleanup.sh                   # Lesson 1: remove user test items
 
 sudo lab/plant_system_daemon.sh  # Lesson 2: plant a root daemon (needs sudo)
 sudo lab/cleanup_system.sh       # Lesson 2: remove system test items (needs sudo)
+
+lab/plant_shell_lines.sh         # Lesson 3: add marked lines to ~/.zshrc
+lab/cleanup_shell.sh             # Lesson 3: restore ~/.zshrc from its backup
 ```
 
 Safety rules for everything in `lab/`:
@@ -101,6 +113,8 @@ Safety rules for everything in `lab/`:
   `sudo` (they plant a system daemon) and you type your own password.
 - The Lesson 2 daemon deliberately runs a user-owned script, so `pershunt`
   has the privilege-escalation case to flag; the guide shows how to fix it.
+- The Lesson 3 lines are inert (defining an alias runs nothing); the script
+  backs up `~/.zshrc` first and `cleanup_shell.sh` restores it exactly.
 
 ## Experiments (answers from the Lesson 2 labs)
 
