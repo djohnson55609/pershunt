@@ -9,12 +9,12 @@ It is built one lesson at a time alongside hands-on labs in
 [`lessons/`](lessons/): each location is first explored by hand in Terminal,
 then a check for it is added to the tool.
 
-**Status:** Lesson 1 (User LaunchAgents) done.
+**Status:** Lessons 1–2 done.
 
 | Lesson | Location | Status |
 |--------|----------|--------|
 | 1 | User LaunchAgents (`~/Library/LaunchAgents`) | done |
-| 2 | System LaunchAgents and LaunchDaemons | planned |
+| 2 | System LaunchAgents and LaunchDaemons | done |
 | 3 | Shell startup files | planned |
 | 4 | cron and periodic | planned |
 | 5 | Login Items and background items | planned |
@@ -23,11 +23,15 @@ then a check for it is added to the tool.
 ## Usage
 
 ```bash
-python3 pershunt.py            # full report, with explanations
-python3 pershunt.py --brief    # hide the explanations
-python3 pershunt.py --json     # machine-readable output
+python3 pershunt.py             # full report, with explanations
+python3 pershunt.py --brief     # hide the explanations
+python3 pershunt.py --json      # machine-readable output
 python3 pershunt.py --only launchd
+python3 pershunt.py --include-system   # also read Apple's ~850 /System items
 ```
+
+Without `sudo`, `pershunt` reads everything it can and skips the rest. Run it
+with `sudo` to also read locations a normal user can't.
 
 Sample output, with the Lesson 1 test agent planted:
 
@@ -56,27 +60,54 @@ Sample output, with the Lesson 1 test agent planted:
   change, on a network connection.
 - **Signature**: `apple`, `developer` (with the signer's name), `adhoc`,
   `unsigned`, `missing`, `not-a-binary` (scripts), or `unknown`.
+- **Who it runs as**: a user, or `root` for a daemon (honouring the plist's
+  `UserName` key).
 - **Flags**: program in a temporary/shared or hidden folder; missing,
   unsigned or ad-hoc signed program; an interpreter running inline code
   (`sh -c`, `osascript -e`, …); a label that doesn't match its file name or
-  imitates Apple's `com.apple.*`; no program; an unreadable plist.
+  imitates Apple's `com.apple.*`; a relative program path; no program; an
+  unreadable plist; and **runs as root but the file is writable by a non-root
+  user** — a privilege-escalation risk (Lesson 2). Label flags are turned off
+  for Apple's SIP-protected `/System` items.
 
 Flags are hints, not verdicts: plenty of legitimate software trips one.
+
+### Locations scanned (Lessons 1–2)
+
+| Section | Folder | Runs as |
+|---------|--------|---------|
+| User LaunchAgents | `~/Library/LaunchAgents` | you |
+| System LaunchAgents | `/Library/LaunchAgents` | each user |
+| System LaunchDaemons | `/Library/LaunchDaemons` | root (unless `UserName`) |
+| `/System …` (with `--include-system`) | `/System/Library/Launch*` | Apple's own |
 
 ## Labs
 
 The `lab/` scripts repeat the hands-on lessons quickly:
 
 ```bash
-lab/plant_user_agent.sh   # plant the Lesson 1 test agent
-lab/cleanup.sh            # remove every planted test item
+lab/plant_user_agent.sh          # Lesson 1: plant the user test agent
+lab/cleanup.sh                   # Lesson 1: remove user test items
+
+sudo lab/plant_system_daemon.sh  # Lesson 2: plant a root daemon (needs sudo)
+sudo lab/cleanup_system.sh       # Lesson 2: remove system test items (needs sudo)
 ```
 
 Safety rules for everything in `lab/`:
 
 - Test items are named `com.pershunt.lab.*`; cleanup touches nothing else.
-- A test item's only action is appending the date to `~/pershunt-lab/proof.log`.
-- The scripts refuse to run as root unless a lesson says otherwise.
+- A test item's only action is appending a line to `~/pershunt-lab/proof.log`.
+- The Lesson 1 scripts refuse to run as root; the Lesson 2 scripts require
+  `sudo` (they plant a system daemon) and you type your own password.
+- The Lesson 2 daemon deliberately runs a user-owned script, so `pershunt`
+  has the privilege-escalation case to flag; the guide shows how to fix it.
+
+## Experiments (answers from the Lesson 2 labs)
+
+- launchd searches its own `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`) for a bare
+  program name, so a non-absolute program is flagged, not assumed missing.
+- launchd loads symlinked plists, so `pershunt` follows symlinks when scanning
+  and when judging a program's real location.
 
 ## Tests
 
