@@ -1,0 +1,151 @@
+"""Check launchd jobs (LaunchAgents and LaunchDaemons) for persistence."""
+
+import os
+from typing import Callable, List, Optional, Tuple
+
+from finding import Finding, Section
+from plists import PlistError, load_plist
+from signing import ADHOC, MISSING, UNSIGNED, check_signature
+
+FLAG_TEMP_DIR = "program in temporary or shared folder"
+FLAG_HIDDEN_DIR = "program in hidden folder"
+FLAG_MISSING = "program missing"
+FLAG_UNSIGNED = "unsigned program"
+FLAG_ADHOC = "ad-hoc signed program"
+FLAG_INLINE = "runs inline code"
+FLAG_LABEL_MISMATCH = "label does not match file name"
+FLAG_APPLE_LABEL = "imitates an Apple label"
+FLAG_NO_PROGRAM = "no program specified"
+FLAG_UNREADABLE = "unreadable plist"
+
+TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/", "/Users/Shared/")
+INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh",
+                "python", "python3", "perl", "ruby", "osascript"}
+INLINE_SWITCHES = {"-c", "-e"}
+SIGNATURE_FLAGS = {MISSING: FLAG_MISSING, UNSIGNED: FLAG_UNSIGNED, ADHOC: FLAG_ADHOC}
+
+USER_AGENTS_EXPLANATION = (
+    "Jobs that launchd starts inside your login session, running as you. "
+    "Anything in ~/Library/LaunchAgents is loaded at every login, and adding "
+    "one needs no admin rights, which makes it a favourite for attackers. "
+    "Windows: the HKCU Run key or a per-user scheduled task. "
+    "Linux: a systemd --user unit."
+)
+
+
+def program_and_args(plist: dict) -> Tuple[Optional[str], List[str]]:
+    """What the job runs. `Program`, if present, overrides ProgramArguments[0]."""
+    raw = plist.get("ProgramArguments", [])
+    if isinstance(raw, str):
+        raw = [raw]
+    elif not isinstance(raw, list):
+        raw = []
+    argv = [str(item) for item in raw]
+
+    if "Program" in plist:
+        return str(plist["Program"]), argv[1:]
+    if argv:
+        return argv[0], argv[1:]
+    return None, []
+
+
+def describe_trigger(plist: dict) -> str:
+    """Say in plain words when launchd will run this job."""
+    parts = []
+    if plist.get("Disabled") is True:
+        parts.append("disabled")
+    if plist.get("RunAtLoad") is True:
+        parts.append("at load (login)")
+    keep_alive = plist.get("KeepAlive")
+    if keep_alive is True or isinstance(keep_alive, dict):
+        parts.append("kept alive")
+    if "StartInterval" in plist:
+        parts.append("every {} s".format(plist["StartInterval"]))
+    if "StartCalendarInterval" in plist:
+        parts.append("on a schedule")
+    if "WatchPaths" in plist:
+        parts.append("when watched paths change")
+    if "QueueDirectories" in plist:
+        parts.append("when a queue folder fills")
+    if "Sockets" in plist:
+        parts.append("on network connection")
+    return ", ".join(parts) or "on demand only"
+
+
+def _path_flags(program: str) -> List[str]:
+    flags = []
+    if program.startswith(TEMP_PREFIXES):
+        flags.append(FLAG_TEMP_DIR)
+    folders = program.split("/")[:-1]  # every part except the file name
+    if any(part.startswith(".") and part not in (".", "..") for part in folders):
+        flags.append(FLAG_HIDDEN_DIR)
+    return flags
+
+
+def _inline_code(program: str, args: List[str]) -> bool:
+    return (os.path.basename(program) in INTERPRETERS
+            and any(arg in INLINE_SWITCHES for arg in args))
+
+
+def _finding_from_plist(path: str, plist: dict, location: str,
+                        runs_as: str, signer: Callable) -> Finding:
+    filename = os.path.basename(path)
+    label = plist.get("Label")
+    label = str(label) if label is not None else ""
+    program, args = program_and_args(plist)
+    finding = Finding(
+        location=location, source=path, name=label or filename,
+        program=program, arguments=args,
+        trigger=describe_trigger(plist), runs_as=runs_as,
+    )
+
+    if program is None:
+        finding.flags.append(FLAG_NO_PROGRAM)
+    else:
+        finding.flags.extend(_path_flags(program))
+        finding.signature, finding.signer = signer(program)
+        if finding.signature in SIGNATURE_FLAGS:
+            finding.flags.append(SIGNATURE_FLAGS[finding.signature])
+        if _inline_code(program, args):
+            finding.flags.append(FLAG_INLINE)
+
+    if not label or filename != label + ".plist":
+        finding.flags.append(FLAG_LABEL_MISMATCH)
+    if label.startswith("com.apple."):
+        finding.flags.append(FLAG_APPLE_LABEL)
+    return finding
+
+
+def scan_launch_dir(directory: str, location: str, runs_as: str,
+                    signer: Callable = check_signature) -> List[Finding]:
+    """One Finding per .plist file in `directory`. A missing folder means none."""
+    try:
+        names = sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return []
+
+    findings = []
+    for name in names:
+        path = os.path.join(directory, name)
+        if not name.endswith(".plist") or not os.path.isfile(path):
+            continue
+        try:
+            plist = load_plist(path)
+        except PlistError as e:
+            findings.append(Finding(location=location, source=path, name=name,
+                                    runs_as=runs_as, error=str(e),
+                                    flags=[FLAG_UNREADABLE]))
+            continue
+        findings.append(_finding_from_plist(path, plist, location, runs_as, signer))
+    return findings
+
+
+def user_agents_section(home: str, signer: Callable = check_signature) -> Section:
+    section = Section(key="user-launchagents", title="User LaunchAgents",
+                      explanation=USER_AGENTS_EXPLANATION, findings=[])
+    directory = os.path.join(home, "Library", "LaunchAgents")
+    try:
+        section.findings = scan_launch_dir(directory, section.key, "user", signer)
+    except OSError as e:
+        section.skipped = "cannot read {}: {}".format(directory, e.strerror or e)
+    return section
