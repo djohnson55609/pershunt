@@ -28,6 +28,11 @@ _SPECIALS = {
     "@annually": "yearly",
 }
 
+# System cron locations, as module constants so tests can point them at temp
+# paths (mirrors check_launchd's SYSTEM_*_DIR).
+SYSTEM_CRONTAB = "/etc/crontab"
+CRON_D_DIR = "/etc/cron.d"
+
 # (directory, interval label). Patchable so tests can point at a temp dir.
 # Empty/absent on current macOS; periodic was removed.
 PERIODIC_DIRS = [
@@ -54,10 +59,16 @@ def parse_crontab(text: str, has_user: bool = False) -> List[CronJob]:
         if not line or line.startswith("#") or _is_env_line(line):
             continue
         if line.startswith("@"):
-            parts = line.split(None, 1)
+            # An @-special in /etc/crontab still has a user column before the
+            # command: "@reboot root /path/cmd".
+            parts = line.split(None, 2 if has_user else 1)
             schedule = parts[0]
-            rest = parts[1] if len(parts) > 1 else ""
-            user = None
+            if has_user:
+                user = parts[1] if len(parts) > 1 else None
+                rest = parts[2] if len(parts) > 2 else ""
+            else:
+                user = None
+                rest = parts[1] if len(parts) > 1 else ""
         else:
             # five time fields, then (optionally) a user, then the command
             fields = line.split(None, 6 if has_user else 5)
@@ -90,8 +101,13 @@ def command_flags(command: str) -> List[str]:
 
 
 def run_crontab(args: List[str]) -> Tuple[int, str]:
-    result = subprocess.run(args, capture_output=True, text=True,
-                            errors="replace", timeout=10)
+    # A missing crontab binary, or one that hangs on a TCC/FDA prompt, must not
+    # crash the whole report — this is the first check that shells out.
+    try:
+        result = subprocess.run(args, capture_output=True, text=True,
+                                errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
     return result.returncode, result.stdout
 
 
@@ -130,7 +146,7 @@ def cron_section(home: str, runner: Callable = run_crontab,
         findings.append(_job_finding(job, "crontab (current user)", "user", "crontab"))
 
     # System crontab and drop-in dir (a 6th field names the user).
-    for path in ["/etc/crontab"] + _dir_files("/etc/cron.d"):
+    for path in [SYSTEM_CRONTAB] + _dir_files(CRON_D_DIR):
         if not os.path.isfile(path):
             continue
         try:

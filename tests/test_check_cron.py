@@ -39,6 +39,18 @@ class ParseCrontabTests(unittest.TestCase):
         self.assertEqual(jobs[0].command, "/usr/sbin/job")
         self.assertEqual(jobs[0].user, "root")
 
+    def test_parse_at_special_with_user(self):
+        # /etc/crontab @-specials still carry a user column.
+        jobs = parse_crontab("@reboot alice /usr/local/bin/x\n", has_user=True)
+        self.assertEqual(jobs[0].schedule, "@reboot")
+        self.assertEqual(jobs[0].user, "alice")
+        self.assertEqual(jobs[0].command, "/usr/local/bin/x")
+
+    def test_parse_at_special_no_user_unchanged(self):
+        jobs = parse_crontab("@reboot /tmp/x\n")  # user crontab: no user column
+        self.assertEqual(jobs[0].command, "/tmp/x")
+        self.assertIsNone(jobs[0].user)
+
     def test_parse_skips_comments_blanks_env(self):
         text = "# a comment\n\nPATH=/usr/bin:/bin\nSHELL=/bin/sh\n@reboot /tmp/x\n"
         jobs = parse_crontab(text)
@@ -76,6 +88,14 @@ class CommandFlagsTests(unittest.TestCase):
     def test_plain_command_not_temp_flagged(self):
         self.assertEqual(command_flags("echo hi"), [])
         self.assertEqual(command_flags("/usr/bin/backup.sh"), [])
+
+
+class RunCrontabTests(unittest.TestCase):
+    def test_missing_binary_does_not_crash(self):
+        # A missing/unrunnable crontab must not raise out of the check.
+        rc, out = cc.run_crontab(["/nonexistent/pershunt-crontab-xyz", "-l"])
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(out, "")
 
 
 class UserCrontabJobsTests(unittest.TestCase):

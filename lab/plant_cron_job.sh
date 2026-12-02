@@ -18,8 +18,21 @@ if [ -e "$BAK" ]; then
     exit 1
 fi
 
-# Back up the current crontab. An empty file is fine and records "no crontab".
-crontab -l > "$BAK" 2>/dev/null || true
+# Back up the current crontab, telling "no crontab" apart from a real error.
+# Masking a read failure here would let us overwrite an existing crontab with
+# just the marked line, so we abort instead.
+err=$(mktemp)
+if crontab -l > "$BAK" 2>"$err"; then
+    :                                   # had a crontab, backed it up
+elif grep -q "no crontab" "$err"; then
+    : > "$BAK"                          # genuinely no crontab: empty backup
+else
+    echo "could not read your crontab; aborting so nothing is overwritten:" >&2
+    cat "$err" >&2
+    rm -f "$err" "$BAK"
+    exit 1
+fi
+rm -f "$err"
 
 # Reinstall the current crontab plus the marked line.
 if ! ( cat "$BAK"; echo "$MARK" ) | crontab - ; then

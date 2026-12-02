@@ -55,6 +55,19 @@ class MainTests(unittest.TestCase):
             p = mock.patch.object(check_launchd, attr, empty)
             p.start()
             self.addCleanup(p.stop)
+        # Isolate the cron check too: no real `crontab -l`, no real /etc or
+        # periodic files. Otherwise these tests depend on the machine's cron
+        # state and error where `crontab` isn't on PATH.
+        import check_cron
+        patches = [
+            mock.patch.object(check_cron, "run_crontab", lambda args: (1, "")),
+            mock.patch.object(check_cron, "SYSTEM_CRONTAB", os.path.join(empty, "crontab")),
+            mock.patch.object(check_cron, "CRON_D_DIR", os.path.join(empty, "cron.d")),
+            mock.patch.object(check_cron, "PERIODIC_DIRS", []),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
 
     def run_main(self, *argv):
         out = io.StringIO()
