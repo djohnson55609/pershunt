@@ -5,6 +5,7 @@ import re
 from typing import Callable, List, Optional, Tuple
 
 from finding import Finding, Section
+from permissions import writable_by_non_root
 from plists import PlistError, load_plist
 from signing import ADHOC, MISSING, UNSIGNED, check_signature
 
@@ -19,6 +20,7 @@ FLAG_APPLE_LABEL = "imitates an Apple label"
 FLAG_NO_PROGRAM = "no program specified"
 FLAG_UNREADABLE = "unreadable plist"
 FLAG_RELATIVE = "relative program path"
+FLAG_WRITABLE_NONROOT = "runs as root but file is writable by a non-root user"
 
 # Lowercase: APFS ignores case, so /TMP/x runs the same file as /tmp/x.
 # /var/folders holds each user's $TMPDIR.
@@ -40,6 +42,25 @@ USER_AGENTS_EXPLANATION = (
     "one needs no admin rights, which makes it a favourite for attackers. "
     "Windows: the HKCU Run key or a per-user scheduled task. "
     "Linux: a systemd --user unit."
+)
+
+SYSTEM_AGENTS_EXPLANATION = (
+    "LaunchAgents installed for all users in /Library/LaunchAgents. An admin "
+    "puts them here, but each one runs in a user's login session, as that "
+    "user. Windows: the HKLM Run key. Linux: /etc/xdg/autostart."
+)
+
+SYSTEM_DAEMONS_EXPLANATION = (
+    "LaunchDaemons in /Library/LaunchDaemons run as root at boot, before "
+    "anyone logs in, unless a UserName key says otherwise. A root daemon that "
+    "runs a file a non-root user can edit is a privilege-escalation risk. "
+    "Windows: a service. Linux: a systemd system unit."
+)
+
+SYSTEM_LIBRARY_EXPLANATION = (
+    "Apple's own launchd jobs under /System. They are protected by System "
+    "Integrity Protection, so even root cannot modify them, which is why "
+    "malware can't hide here and why label checks are turned off for them."
 )
 
 
@@ -125,12 +146,31 @@ def _inline_code(program: str, args: List[str]) -> bool:
     return False
 
 
-def _finding_from_plist(path: str, plist: dict, location: str,
-                        runs_as: str, signer: Callable) -> Finding:
+def _root_runs_writable_file(plist_path: str, program: Optional[str],
+                             writable: Callable) -> bool:
+    """True if a root job's own plist, or the program it runs, is non-root writable."""
+    if writable(plist_path):
+        return True
+    # Only an absolute program names a specific file to check. A relative name
+    # like "true" is resolved by launchd on PATH; os.stat here would be wrong.
+    if program and os.path.isabs(program) and writable(program):
+        return True
+    return False
+
+
+def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
+                        signer: Callable, check_labels: bool = True,
+                        writable: Callable = writable_by_non_root) -> Finding:
     filename = os.path.basename(path)
     label = plist.get("Label")
     label = str(label) if label is not None else ""
     program, args = program_and_args(plist)
+
+    # A daemon runs as root unless the plist names another user to run as.
+    username = plist.get("UserName")
+    if username is not None:
+        runs_as = str(username)
+
     finding = Finding(
         location=location, source=path, name=label or filename,
         program=program, arguments=args,
@@ -147,15 +187,22 @@ def _finding_from_plist(path: str, plist: dict, location: str,
         if _inline_code(program, args):
             finding.flags.append(FLAG_INLINE)
 
-    if not label or filename != label + ".plist":
-        finding.flags.append(FLAG_LABEL_MISMATCH)
-    if label.startswith("com.apple."):
-        finding.flags.append(FLAG_APPLE_LABEL)
+    # Apple's /System files legitimately use any label they like and are
+    # SIP-locked, so the two label flags would only be noise there.
+    if check_labels:
+        if not label or filename != label + ".plist":
+            finding.flags.append(FLAG_LABEL_MISMATCH)
+        if label.startswith("com.apple."):
+            finding.flags.append(FLAG_APPLE_LABEL)
+
+    if finding.runs_as == "root" and _root_runs_writable_file(path, program, writable):
+        finding.flags.append(FLAG_WRITABLE_NONROOT)
     return finding
 
 
 def scan_launch_dir(directory: str, location: str, runs_as: str,
-                    signer: Callable = check_signature) -> List[Finding]:
+                    signer: Callable = check_signature, check_labels: bool = True,
+                    writable: Callable = writable_by_non_root) -> List[Finding]:
     """One Finding per .plist file in `directory`. A missing folder means none."""
     try:
         names = sorted(os.listdir(directory))
@@ -174,16 +221,65 @@ def scan_launch_dir(directory: str, location: str, runs_as: str,
                                     runs_as=runs_as, error=str(e),
                                     flags=[FLAG_UNREADABLE]))
             continue
-        findings.append(_finding_from_plist(path, plist, location, runs_as, signer))
+        findings.append(_finding_from_plist(path, plist, location, runs_as,
+                                            signer, check_labels, writable))
     return findings
 
 
-def user_agents_section(home: str, signer: Callable = check_signature) -> Section:
-    section = Section(key="user-launchagents", title="User LaunchAgents",
-                      explanation=USER_AGENTS_EXPLANATION, findings=[])
-    directory = os.path.join(home, "Library", "LaunchAgents")
+def _launch_section(key: str, title: str, explanation: str, directory: str,
+                    runs_as: str, signer: Callable,
+                    check_labels: bool = True) -> Section:
+    section = Section(key=key, title=title, explanation=explanation, findings=[])
     try:
-        section.findings = scan_launch_dir(directory, section.key, "user", signer)
+        section.findings = scan_launch_dir(directory, key, runs_as, signer,
+                                           check_labels=check_labels)
     except OSError as e:
         section.skipped = "cannot read {}: {}".format(directory, e.strerror or e)
     return section
+
+
+def user_agents_section(home: str, signer: Callable = check_signature) -> Section:
+    return _launch_section("user-launchagents", "User LaunchAgents",
+                           USER_AGENTS_EXPLANATION,
+                           os.path.join(home, "Library", "LaunchAgents"),
+                           "user", signer)
+
+
+def system_agents_section(signer: Callable = check_signature) -> Section:
+    return _launch_section("system-launchagents", "System LaunchAgents",
+                           SYSTEM_AGENTS_EXPLANATION,
+                           "/Library/LaunchAgents", "user", signer)
+
+
+def system_daemons_section(signer: Callable = check_signature) -> Section:
+    return _launch_section("system-launchdaemons", "System LaunchDaemons",
+                           SYSTEM_DAEMONS_EXPLANATION,
+                           "/Library/LaunchDaemons", "root", signer)
+
+
+def system_library_agents_section(signer: Callable = check_signature) -> Section:
+    return _launch_section("system-library-launchagents",
+                           "/System LaunchAgents (Apple)",
+                           SYSTEM_LIBRARY_EXPLANATION,
+                           "/System/Library/LaunchAgents", "user", signer,
+                           check_labels=False)
+
+
+def system_library_daemons_section(signer: Callable = check_signature) -> Section:
+    return _launch_section("system-library-launchdaemons",
+                           "/System LaunchDaemons (Apple)",
+                           SYSTEM_LIBRARY_EXPLANATION,
+                           "/System/Library/LaunchDaemons", "root", signer,
+                           check_labels=False)
+
+
+def launchd_sections(home: str, signer: Callable = check_signature,
+                     include_system: bool = False) -> List[Section]:
+    """Every launchd section. /System is included only when asked for."""
+    sections = [user_agents_section(home, signer),
+                system_agents_section(signer),
+                system_daemons_section(signer)]
+    if include_system:
+        sections.append(system_library_agents_section(signer))
+        sections.append(system_library_daemons_section(signer))
+    return sections

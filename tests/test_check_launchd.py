@@ -7,8 +7,11 @@ from unittest import mock
 import check_launchd as cl
 from check_launchd import (
     describe_trigger,
+    launchd_sections,
     program_and_args,
     scan_launch_dir,
+    system_agents_section,
+    system_daemons_section,
     user_agents_section,
 )
 
@@ -314,6 +317,144 @@ class ScanLaunchDirTests(unittest.TestCase):
         self.assertEqual(cl.FLAG_APPLE_LABEL, "imitates an Apple label")
         self.assertEqual(cl.FLAG_NO_PROGRAM, "no program specified")
         self.assertEqual(cl.FLAG_UNREADABLE, "unreadable plist")
+
+
+class FakeWritable:
+    """Returns True for paths in `writable_paths`, like writable_by_non_root."""
+
+    def __init__(self, writable_paths=()):
+        self.writable_paths = set(writable_paths)
+
+    def __call__(self, path):
+        return path in self.writable_paths
+
+
+class SystemDaemonTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+
+    def write(self, filename, value):
+        path = os.path.join(self.dir, filename)
+        with open(path, "wb") as f:
+            plistlib.dump(value, f)
+        return path
+
+    def daemon(self, label="com.example.d", program="/usr/sbin/tool",
+               writable=None, check_labels=True, **extra):
+        value = {"Label": label, "ProgramArguments": [program]}
+        value.update(extra)
+        self.write(label + ".plist", value)
+        findings = scan_launch_dir(self.dir, "system-launchdaemons", "root",
+                                   FakeSigner(), check_labels=check_labels,
+                                   writable=writable or FakeWritable())
+        self.assertEqual(len(findings), 1)
+        return findings[0]
+
+    def test_daemon_defaults_to_root(self):
+        self.assertEqual(self.daemon().runs_as, "root")
+
+    def test_username_overrides_runs_as(self):
+        f = self.daemon(UserName="_spotlight")
+        self.assertEqual(f.runs_as, "_spotlight")
+
+    def test_username_non_string(self):
+        f = self.daemon(UserName=0)
+        self.assertEqual(f.runs_as, "0")
+
+    def test_writable_flag_when_root_and_plist_writable(self):
+        plist = os.path.join(self.dir, "com.example.d.plist")
+        f = self.daemon(writable=FakeWritable([plist]))
+        self.assertIn(cl.FLAG_WRITABLE_NONROOT, f.flags)
+
+    def test_writable_flag_when_root_and_program_writable(self):
+        f = self.daemon(program="/usr/local/bin/x",
+                        writable=FakeWritable(["/usr/local/bin/x"]))
+        self.assertIn(cl.FLAG_WRITABLE_NONROOT, f.flags)
+
+    def test_no_writable_flag_for_safe_daemon(self):
+        self.assertNotIn(cl.FLAG_WRITABLE_NONROOT, self.daemon().flags)
+
+    def test_writable_flag_only_when_root(self):
+        plist = os.path.join(self.dir, "com.example.d.plist")
+        f = self.daemon(UserName="_spotlight", writable=FakeWritable([plist]))
+        self.assertNotIn(cl.FLAG_WRITABLE_NONROOT, f.flags)
+
+    def test_writable_skips_relative_or_missing_program(self):
+        # Relative program: writable must be called on the plist only, never
+        # on a bare name (which os.stat would resolve against the cwd).
+        calls = []
+        def record(path):
+            calls.append(path)
+            return False
+        self.write("com.example.d.plist",
+                   {"Label": "com.example.d", "ProgramArguments": ["true"]})
+        scan_launch_dir(self.dir, "system-launchdaemons", "root", FakeSigner(),
+                        writable=record)
+        self.assertEqual(calls, [os.path.join(self.dir, "com.example.d.plist")])
+
+    def label_mismatch_finding(self, check_labels):
+        # File name deliberately != label + ".plist", and an Apple-style label,
+        # so both label flags are in play.
+        self.write("renamed.plist",
+                   {"Label": "com.apple.whatever", "ProgramArguments": ["/tmp/evil"]})
+        findings = scan_launch_dir(self.dir, "x", "root", FakeSigner(),
+                                   check_labels=check_labels, writable=FakeWritable())
+        return findings[0]
+
+    def test_system_library_suppresses_only_label_flags(self):
+        f = self.label_mismatch_finding(check_labels=False)
+        self.assertNotIn(cl.FLAG_LABEL_MISMATCH, f.flags)
+        self.assertNotIn(cl.FLAG_APPLE_LABEL, f.flags)
+        self.assertIn(cl.FLAG_TEMP_DIR, f.flags)  # other flags still apply
+
+    def test_library_still_flags_labels(self):
+        f = self.label_mismatch_finding(check_labels=True)
+        self.assertIn(cl.FLAG_LABEL_MISMATCH, f.flags)
+        self.assertIn(cl.FLAG_APPLE_LABEL, f.flags)
+
+    def test_program_key_only(self):
+        self.write("com.example.p.plist",
+                   {"Label": "com.example.p", "Program": "/usr/sbin/tool"})
+        findings = scan_launch_dir(self.dir, "x", "root", FakeSigner(),
+                                   writable=FakeWritable())
+        self.assertEqual(findings[0].program, "/usr/sbin/tool")
+
+    def test_no_program_no_crash(self):
+        self.write("com.example.s.plist",
+                   {"Label": "com.example.s", "Sockets": {"L": {}},
+                    "MachServices": {"com.example.s": True}})
+        f = scan_launch_dir(self.dir, "x", "root", FakeSigner(),
+                            writable=FakeWritable())[0]
+        self.assertIn(cl.FLAG_NO_PROGRAM, f.flags)
+        self.assertNotIn(cl.FLAG_WRITABLE_NONROOT, f.flags)
+
+
+class LaunchdSectionsTests(unittest.TestCase):
+    def test_launchd_sections_default(self):
+        keys = [s.key for s in launchd_sections("/Users/alice", FakeSigner())]
+        self.assertEqual(keys, ["user-launchagents", "system-launchagents",
+                                "system-launchdaemons"])
+
+    def test_launchd_sections_include_system(self):
+        keys = [s.key for s in launchd_sections("/Users/alice", FakeSigner(),
+                                                include_system=True)]
+        self.assertEqual(keys, ["user-launchagents", "system-launchagents",
+                                "system-launchdaemons",
+                                "system-library-launchagents",
+                                "system-library-launchdaemons"])
+
+    def test_system_daemons_section_identity(self):
+        s = system_daemons_section(FakeSigner())
+        self.assertEqual((s.key, s.title), ("system-launchdaemons", "System LaunchDaemons"))
+        self.assertIn("root", s.explanation)
+        self.assertIn("service", s.explanation)
+
+    def test_system_agents_section_identity(self):
+        s = system_agents_section(FakeSigner())
+        self.assertEqual(s.key, "system-launchagents")
+        self.assertIn("HKLM", s.explanation)
 
 
 class UserAgentsSectionTests(unittest.TestCase):
