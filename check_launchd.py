@@ -259,23 +259,31 @@ def user_agents_section(home: str, signer: Callable = check_signature) -> Sectio
                            "user", signer)
 
 
+# The real system directories. Named as module constants so tests can point
+# them at temp dirs instead of the live machine.
+SYSTEM_AGENTS_DIR = "/Library/LaunchAgents"
+SYSTEM_DAEMONS_DIR = "/Library/LaunchDaemons"
+SYSTEM_LIBRARY_AGENTS_DIR = "/System/Library/LaunchAgents"
+SYSTEM_LIBRARY_DAEMONS_DIR = "/System/Library/LaunchDaemons"
+
+
 def system_agents_section(signer: Callable = check_signature) -> Section:
     return _launch_section("system-launchagents", "System LaunchAgents",
                            SYSTEM_AGENTS_EXPLANATION,
-                           "/Library/LaunchAgents", "user", signer)
+                           SYSTEM_AGENTS_DIR, "user", signer)
 
 
 def system_daemons_section(signer: Callable = check_signature) -> Section:
     return _launch_section("system-launchdaemons", "System LaunchDaemons",
                            SYSTEM_DAEMONS_EXPLANATION,
-                           "/Library/LaunchDaemons", "root", signer)
+                           SYSTEM_DAEMONS_DIR, "root", signer)
 
 
 def system_library_agents_section(signer: Callable = check_signature) -> Section:
     return _launch_section("system-library-launchagents",
                            "/System LaunchAgents (Apple)",
                            SYSTEM_LIBRARY_EXPLANATION,
-                           "/System/Library/LaunchAgents", "user", signer,
+                           SYSTEM_LIBRARY_AGENTS_DIR, "user", signer,
                            check_labels=False)
 
 
@@ -283,7 +291,7 @@ def system_library_daemons_section(signer: Callable = check_signature) -> Sectio
     return _launch_section("system-library-launchdaemons",
                            "/System LaunchDaemons (Apple)",
                            SYSTEM_LIBRARY_EXPLANATION,
-                           "/System/Library/LaunchDaemons", "root", signer,
+                           SYSTEM_LIBRARY_DAEMONS_DIR, "root", signer,
                            check_labels=False)
 
 

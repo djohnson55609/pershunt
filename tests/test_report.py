@@ -94,6 +94,27 @@ class FormatTextTests(unittest.TestCase):
         self.assertIn("1 item, 1 flagged.", out)
 
 
+class DetailTests(unittest.TestCase):
+    def test_detail_line_shown(self):
+        f = Finding(location="shell", source="/Users/alice/.zshrc", name="~/.zshrc:12",
+                    detail="alias sudo='sudo'", trigger="interactive shells",
+                    flags=["overrides a command"])
+        out = format_text([section([f])])
+        self.assertIn("line:", out)
+        self.assertIn("alias sudo='sudo'", out)
+
+    def test_detail_escaped(self):
+        f = Finding(location="shell", source="/x", name="/x:1",
+                    detail="evil\n    file:      /fake\x1b[8m", flags=["x"])
+        out = format_text([section([f])])
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("evil\n", out)
+
+    def test_no_detail_no_line_row(self):
+        out = format_text([section([finding()])])  # a normal plist finding
+        self.assertNotIn("line:", out)
+
+
 class JsonTests(unittest.TestCase):
     def test_json_round_trip(self):
         data = json.loads(to_json([section([finding()])]))

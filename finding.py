@@ -19,6 +19,7 @@ class Finding:
     signer: str = ""         # who signed it, if anyone
     flags: List[str] = field(default_factory=list)
     error: str = ""          # set when the item couldn't be read
+    detail: str = ""         # the offending line, for line-level findings
 
     def to_dict(self) -> dict:
         return asdict(self)

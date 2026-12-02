@@ -4,6 +4,7 @@ import os
 import plistlib
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 
@@ -44,6 +45,16 @@ class MainTests(unittest.TestCase):
         with open(os.path.join(agents, "com.example.x.plist"), "wb") as f:
             plistlib.dump({"Label": "com.example.x",
                            "ProgramArguments": ["/usr/bin/true"]}, f)
+        # Isolate the real system launchd dirs so these tests don't see
+        # whatever daemons happen to be installed on the machine.
+        import check_launchd
+        empty = os.path.join(self.home, "empty")
+        os.makedirs(empty)
+        for attr in ("SYSTEM_AGENTS_DIR", "SYSTEM_DAEMONS_DIR",
+                     "SYSTEM_LIBRARY_AGENTS_DIR", "SYSTEM_LIBRARY_DAEMONS_DIR"):
+            p = mock.patch.object(check_launchd, attr, empty)
+            p.start()
+            self.addCleanup(p.stop)
 
     def run_main(self, *argv):
         out = io.StringIO()

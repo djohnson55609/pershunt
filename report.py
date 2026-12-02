@@ -29,6 +29,8 @@ def _clean(text: str) -> str:
 
 def _format_finding(f: Finding) -> List[str]:
     lines = ["  " + _clean(f.name), "    file:      " + _clean(f.source)]
+    if f.detail:
+        lines.append("    line:      " + _clean(f.detail))
     if f.program is not None:
         command = " ".join(shlex.quote(part) for part in [f.program] + f.arguments)
         lines.append("    runs:      " + _clean(command))

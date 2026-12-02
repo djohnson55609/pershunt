@@ -17,6 +17,13 @@ class FindingTests(unittest.TestCase):
         self.assertEqual(d["flags"], [])
         self.assertIsNone(d["program"])
 
+    def test_detail_defaults_empty(self):
+        self.assertEqual(Finding(location="l", source="s", name="x").detail, "")
+
+    def test_detail_in_to_dict(self):
+        d = Finding(location="l", source="s", name="x", detail="alias sudo='sudo'").to_dict()
+        self.assertEqual(d["detail"], "alias sudo='sudo'")
+
 
 class SectionTests(unittest.TestCase):
     def test_section_to_dict_includes_findings(self):
