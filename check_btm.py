@@ -134,7 +134,10 @@ def _item_finding(item: BtmItem) -> Finding:
     )
 
 
-def btm_section(runner: Callable = run_dumpbtm) -> Section:
+def btm_section(runner: Callable = None) -> Section:
+    # Resolve at call time (not as a default) so a module-level patch of
+    # run_dumpbtm takes effect in tests.
+    runner = runner or run_dumpbtm
     # Absolute path on purpose: a security tool must not let a `sfltool`
     # planted earlier in PATH hijack the scan (and the bare name can also hang).
     rc, out = runner(["/usr/bin/sfltool", "dumpbtm"])

@@ -137,8 +137,11 @@ CRON_EXPLANATION = (
 )
 
 
-def cron_section(home: str, runner: Callable = run_crontab,
-                 writable: Callable = writable_by_others) -> Section:
+def cron_section(home: str, runner: Callable = None,
+                 writable: Callable = None) -> Section:
+    # Resolve at call time so a module-level patch takes effect in tests.
+    runner = runner or run_crontab
+    writable = writable or writable_by_others
     findings = []
 
     # The user's own crontab (one finding per job, flagged or not).

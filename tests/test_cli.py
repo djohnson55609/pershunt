@@ -59,11 +59,13 @@ class MainTests(unittest.TestCase):
         # periodic files. Otherwise these tests depend on the machine's cron
         # state and error where `crontab` isn't on PATH.
         import check_cron
+        import check_btm
         patches = [
             mock.patch.object(check_cron, "run_crontab", lambda args: (1, "")),
             mock.patch.object(check_cron, "SYSTEM_CRONTAB", os.path.join(empty, "crontab")),
             mock.patch.object(check_cron, "CRON_D_DIR", os.path.join(empty, "cron.d")),
             mock.patch.object(check_cron, "PERIODIC_DIRS", []),
+            mock.patch.object(check_btm, "run_dumpbtm", lambda args: (127, "")),
         ]
         for p in patches:
             p.start()
@@ -106,7 +108,14 @@ class MainTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 2)
 
     def test_checks_registry(self):
-        self.assertEqual(sorted(pershunt.CHECKS), ["cron", "launchd", "shell"])
+        self.assertEqual(sorted(pershunt.CHECKS), ["btm", "cron", "launchd", "shell"])
+
+    def test_only_btm_runs_btm(self):
+        code, out = self.run_main("--only", "btm")
+        self.assertEqual(code, 0)
+        self.assertIn("Login Items and background items", out)
+        self.assertNotIn("User LaunchAgents", out)
+        self.assertNotIn("Cron and scheduled jobs", out)
 
     def test_only_shell_runs_shell(self):
         code, out = self.run_main("--only", "shell")

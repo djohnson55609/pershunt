@@ -15,6 +15,7 @@ import os  # noqa: E402
 import pwd  # noqa: E402
 from typing import Callable, Dict, List, Mapping, Optional  # noqa: E402
 
+from check_btm import btm_section
 from check_cron import cron_section
 from check_launchd import launchd_sections
 from check_shell import shell_section
@@ -23,11 +24,11 @@ from report import format_text, to_json
 from signing import check_signature
 
 # Each check takes (home, signer, include_system) and returns its Sections.
-# A later lesson adds "btm" (Login Items / background items).
 CHECKS: Dict[str, Callable[[str, Callable, bool], List[Section]]] = {
     "launchd": launchd_sections,
     "shell": lambda home, signer, include_system: [shell_section(home)],
     "cron": lambda home, signer, include_system: [cron_section(home)],
+    "btm": lambda home, signer, include_system: [btm_section()],
 }
 
 
