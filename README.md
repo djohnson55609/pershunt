@@ -9,7 +9,7 @@ It is built one lesson at a time alongside hands-on labs in
 [`lessons/`](lessons/): each location is first explored by hand in Terminal,
 then a check for it is added to the tool.
 
-**Status:** Lessons 1–4 done.
+**Status:** Lessons 1–5 done.
 
 | Lesson | Location | Status |
 |--------|----------|--------|
@@ -17,7 +17,7 @@ then a check for it is added to the tool.
 | 2 | System LaunchAgents and LaunchDaemons | done |
 | 3 | Shell startup files | done |
 | 4 | cron and scheduled jobs | done |
-| 5 | Login Items and background items | planned |
+| 5 | Login Items and background items | done |
 | 6 | Snapshots and diff | planned |
 
 ## Usage
@@ -29,6 +29,7 @@ python3 pershunt.py --json      # machine-readable output
 python3 pershunt.py --only launchd
 python3 pershunt.py --only shell       # just the shell startup files
 python3 pershunt.py --only cron        # just cron and scheduled jobs
+python3 pershunt.py --only btm         # just Login Items / background items
 python3 pershunt.py --include-system   # also read Apple's ~850 /System items
 ```
 
@@ -84,6 +85,14 @@ Flags are hints, not verdicts: plenty of legitimate software trips one.
 | `/System …` (with `--include-system`) | `/System/Library/Launch*` | Apple's own |
 | Shell startup files | `~/.zshrc`, `~/.zprofile`, … and `/etc` versions (zsh and bash) | you / all users |
 | Cron and scheduled jobs | your `crontab`, `/etc/crontab`, `/etc/cron.d`, `periodic` (if present) | you / the job's user / root |
+| Login Items and background items | the Background Task Management database (`sfltool dumpbtm`) | you / root / all users |
+
+Login Items / background items are read from macOS's Background Task
+Management database and reported **one finding per item** (flagged or not),
+with the UID scope, the type (`login item`, `app`, `developer`, or a `legacy`
+daemon/agent — the same ones from Lesson 2), and the developer. Flags:
+`runs hidden from the Login Items list`, `no identified developer`, and
+`registered via the legacy ServiceManagement API`.
 
 Cron reports one finding **per scheduled job** (flagged or not — a job is
 itself a persistence entry). Each job's command is run through the same shell
@@ -114,6 +123,9 @@ lab/cleanup_shell.sh             # Lesson 3: restore ~/.zshrc from its backup
 
 lab/plant_cron_job.sh            # Lesson 4: add a marked @reboot crontab line
 lab/cleanup_cron.sh              # Lesson 4: restore the crontab from its backup
+
+lab/plant_login_item.sh          # Lesson 5: add Calculator as a login item
+lab/cleanup_login_item.sh        # Lesson 5: remove it
 ```
 
 Safety rules for everything in `lab/`:
@@ -129,6 +141,9 @@ Safety rules for everything in `lab/`:
 - The Lesson 4 crontab line is inert (`@reboot` fires only at boot, and you
   remove it first); the script backs up your crontab and `cleanup_cron.sh`
   restores it (or removes it if you had none).
+- The Lesson 5 scripts add and remove Apple's Calculator as a login item via
+  `osascript`; the first run triggers a one-time Automation permission prompt,
+  and `plant_login_item.sh` refuses if a `Calculator` login item already exists.
 
 ## Experiments (answers from the Lesson 2 labs)
 
