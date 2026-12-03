@@ -95,10 +95,21 @@ script add the item.
 sfltool dumpbtm | grep -i -A6 calculator
 ```
 
-and open **System Settings → General → Login Items & Extensions**. Look at the
-disposition in the dump — note whether it reads `hidden`. A hidden, enabled
-login item runs at every login with nothing obvious in the list. That's the
-persistence-plus-stealth combination pershunt will flag.
+and open **System Settings → General → Login Items & Extensions**.
+
+**A gotcha worth learning:** the `hidden:true` you passed is the old
+*LSSharedFileList* "start hidden" attribute (the app opens without a window),
+and it is **not** the same as BTM's `visible`/`hidden` disposition bit. So in
+the dump this item still reads **`visible`**, not `hidden`. BTM's own `hidden`
+state is rarer — set by the app that registers the item — and is the real
+stealth signal pershunt flags.
+
+The point of *this* step is different and just as important: **a login item
+you added now shows up in the dump.** That is the whole value of scanning BTM —
+anything that arranged to run at login, by you or by something else, is listed
+here where a scan can catch it. pershunt will surface your Calculator entry
+(it won't flag it — it's Apple-signed and visible), the same way it surfaces
+every other background item, flagged or not.
 
 ### 3.4 Remove it
 
@@ -119,7 +130,9 @@ at the end of the lesson, once the check is built.
 
 1. What does `sfltool dumpbtm` show, and what System Settings screen is it
    behind?
-2. An item's disposition says `hidden`. Why does that matter for persistence?
+2. An item's BTM disposition says `hidden`. Why does that matter for
+   persistence — and why is that *not* the same as an app's old "start hidden"
+   login-item attribute?
 3. You see a `legacy daemon` in the dump. What from Lesson 2 does it
    correspond to?
 4. What are the three UID blocks in the output, and whose items are in each?
