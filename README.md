@@ -9,7 +9,7 @@ It is built one lesson at a time alongside hands-on labs in
 [`lessons/`](lessons/): each location is first explored by hand in Terminal,
 then a check for it is added to the tool.
 
-**Status:** Lessons 1–5 done.
+**Status:** complete — all six lessons done.
 
 | Lesson | Location | Status |
 |--------|----------|--------|
@@ -18,7 +18,7 @@ then a check for it is added to the tool.
 | 3 | Shell startup files | done |
 | 4 | cron and scheduled jobs | done |
 | 5 | Login Items and background items | done |
-| 6 | Snapshots and diff | planned |
+| 6 | Snapshots and diff | done |
 
 ## Usage
 
@@ -31,7 +31,23 @@ python3 pershunt.py --only shell       # just the shell startup files
 python3 pershunt.py --only cron        # just cron and scheduled jobs
 python3 pershunt.py --only btm         # just Login Items / background items
 python3 pershunt.py --include-system   # also read Apple's ~850 /System items
+
+python3 pershunt.py --save-snapshot base.json   # record a baseline
+python3 pershunt.py --diff base.json            # what changed since the baseline
 ```
+
+### Tracking changes over time
+
+`--save-snapshot FILE` writes the current findings to a JSON baseline;
+`--diff FILE` re-runs the checks and reports what is **added**, **removed**, or
+**changed** since. Both honor `--only` and `--include-system`, so
+`--only launchd` needs no `sudo`, while a full baseline is
+`sudo python3 pershunt.py --save-snapshot FILE`.
+
+A finding's identity for matching is `(location, source, name)`; a finding in
+both runs counts as *changed* when its command, schedule, signature, or flags
+differ. Caveat: shell and cron findings are named by line number, so inserting
+a line above one reads as the old line removed and a new one added.
 
 Without `sudo`, `pershunt` reads everything it can and skips the rest. Run it
 with `sudo` to also read locations a normal user can't — notably the
