@@ -150,7 +150,8 @@ def btm_section(runner: Callable = None) -> Section:
         # sfltool itself succeeds (rc 0) even with no items, so a non-zero code
         # is a real failure (e.g. denied) — mark it skipped, not empty, so it
         # doesn't read as "nothing is set to run."
-        section.skipped = "sfltool dumpbtm failed (rc={}) — results may be incomplete".format(rc)
+        section.skipped = ("sfltool dumpbtm failed (rc={}) — it needs root, "
+                           "so run pershunt with sudo to include this").format(rc)
     else:
         section.findings = [_item_finding(i) for i in parse_dumpbtm(out)]
     return section

@@ -14,10 +14,13 @@ Items & Extensions**, under "Allow in the Background".
 You read it with:
 
 ```bash
-sfltool dumpbtm
+sudo sfltool dumpbtm
 ```
 
-No `sudo` needed. The output is grouped into **per-UID blocks**:
+**It needs root** — `sfltool dumpbtm` reads every user's records, so macOS makes
+you authenticate (that's the password prompt). Without `sudo` it refuses, and
+`pershunt` marks the whole section *skipped* rather than pretending it's empty.
+The output is grouped into **per-UID blocks**:
 
 - `Records for UID -2` — the "nobody" / global scope.
 - `Records for UID 0` — root.
@@ -65,14 +68,16 @@ that runs at every login but doesn't show up where you'd look for it.
 
 ## 3. Lab — add a hidden login item, find it, remove it
 
-No `sudo`: these are your own login items. You add Apple's **Calculator** as a
-**hidden** login item (harmless; removed in a moment), find it two ways, then
-delete it.
+You add Apple's **Calculator** as a **hidden** login item (harmless; removed in
+a moment), find it two ways, then delete it. Adding and removing the item is
+your own login item, so that part needs no `sudo` — only an Automation
+approval. **Reading the BTM dump needs `sudo`**, so the `sfltool` commands
+below use it (you'll enter your password).
 
 ### 3.1 Confirm it's not there yet
 
 ```bash
-sfltool dumpbtm | grep -i -A3 calculator
+sudo sfltool dumpbtm | grep -i -A3 calculator
 ```
 
 Nothing should match.
@@ -92,7 +97,7 @@ script add the item.
 ### 3.3 Find it two ways
 
 ```bash
-sfltool dumpbtm | grep -i -A6 calculator
+sudo sfltool dumpbtm | grep -i -A6 calculator
 ```
 
 and open **System Settings → General → Login Items & Extensions**.
@@ -120,7 +125,7 @@ osascript -e 'tell application "System Events" to delete login item "Calculator"
 Confirm it's gone:
 
 ```bash
-sfltool dumpbtm | grep -i -A3 calculator
+sudo sfltool dumpbtm | grep -i -A3 calculator
 ```
 
 (Back to nothing.) You'll run `pershunt --only btm` against this kind of item

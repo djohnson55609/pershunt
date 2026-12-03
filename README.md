@@ -34,7 +34,9 @@ python3 pershunt.py --include-system   # also read Apple's ~850 /System items
 ```
 
 Without `sudo`, `pershunt` reads everything it can and skips the rest. Run it
-with `sudo` to also read locations a normal user can't.
+with `sudo` to also read locations a normal user can't — notably the
+Background Task Management database (`sfltool dumpbtm` needs root), so the
+Login Items section is skipped unless you run `sudo python3 pershunt.py`.
 
 Sample output, with the Lesson 1 test agent planted:
 
