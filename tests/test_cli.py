@@ -77,6 +77,48 @@ class MainTests(unittest.TestCase):
             code = main(list(argv), home=self.home, signer=fake_signer)
         return code, out.getvalue()
 
+    def snap_path(self):
+        return os.path.join(self.home, "snap.json")
+
+    def add_agent(self, label):
+        agents = os.path.join(self.home, "Library", "LaunchAgents")
+        with open(os.path.join(agents, label + ".plist"), "wb") as f:
+            plistlib.dump({"Label": label, "ProgramArguments": ["/usr/bin/true"]}, f)
+
+    def test_save_snapshot_writes_file(self):
+        path = self.snap_path()
+        code, out = self.run_main("--only", "launchd", "--save-snapshot", path)
+        self.assertEqual(code, 0)
+        self.assertIn("Saved snapshot", out)
+        with open(path) as f:
+            json.load(f)  # valid JSON
+
+    def test_save_then_diff_scoped(self):
+        path = self.snap_path()
+        self.run_main("--only", "launchd", "--save-snapshot", path)
+        code, out = self.run_main("--only", "launchd", "--diff", path)
+        self.assertEqual(code, 0)
+        self.assertIn("No changes.", out)
+
+    def test_diff_reports_added(self):
+        path = self.snap_path()
+        self.run_main("--only", "launchd", "--save-snapshot", path)
+        self.add_agent("com.example.new")
+        code, out = self.run_main("--only", "launchd", "--diff", path)
+        self.assertEqual(code, 0)
+        self.assertIn("Added", out)
+        self.assertIn("com.example.new", out)
+
+    def test_diff_missing_file_exits(self):
+        code, out = self.run_main("--only", "launchd", "--diff",
+                                  os.path.join(self.home, "nope.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read snapshot", out)
+
+    def test_save_and_diff_mutually_exclusive(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_main("--save-snapshot", "a", "--diff", "b")
+
     def test_main_default_prints_report(self):
         code, out = self.run_main()
         self.assertEqual(code, 0)

@@ -22,6 +22,7 @@ from check_shell import shell_section
 from finding import Section
 from report import format_text, to_json
 from signing import check_signature
+import snapshot
 
 # Each check takes (home, signer, include_system) and returns its Sections.
 CHECKS: Dict[str, Callable[[str, Callable, bool], List[Section]]] = {
@@ -56,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="run just one check")
     parser.add_argument("--include-system", action="store_true",
                         help="also scan Apple's items under /System (read-only)")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--save-snapshot", metavar="FILE",
+                       help="save the current findings as a baseline FILE")
+    group.add_argument("--diff", metavar="FILE",
+                       help="report what changed since the baseline FILE")
     return parser
 
 
@@ -69,6 +75,21 @@ def main(argv: Optional[List[str]] = None, home: Optional[str] = None,
     sections: List[Section] = []
     for name in names:
         sections.extend(CHECKS[name](home, signer, args.include_system))
+
+    if args.save_snapshot:
+        n = snapshot.save_snapshot(sections, args.save_snapshot)
+        print("Saved snapshot of {} findings to {}".format(n, args.save_snapshot))
+        return 0
+
+    if args.diff:
+        try:
+            old = snapshot.load_snapshot(args.diff)
+        except snapshot.SnapshotError as e:
+            print("cannot read snapshot: {}".format(e))
+            return 1
+        diff = snapshot.diff_snapshots(old, snapshot.snapshot_data(sections))
+        print(snapshot.format_diff(diff, args.diff))
+        return 0
 
     print(to_json(sections) if args.json else format_text(sections, brief=args.brief))
     return 0
