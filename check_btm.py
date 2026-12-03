@@ -76,13 +76,16 @@ def _type_label(raw_type: str) -> str:
 
 
 def _no_developer(item: BtmItem) -> bool:
+    # Judge only by whether real signer fields are present. The Identifier and
+    # Name are self-reported by whatever registered the item (never verified
+    # against a signature here), so an attacker could name their item
+    # com.apple.anything — we must not let that text clear the flag.
     dev = item.fields.get("Developer Name", "").strip()
     if dev and dev != "(null)":
         return False
     if item.fields.get("Team Identifier", "").strip():
         return False
-    ident = (item.fields.get("Identifier", "") + item.fields.get("Name", "")).lower()
-    return "com.apple." not in ident and not ident.startswith("apple")
+    return True
 
 
 def item_flags(item: BtmItem) -> List[str]:
@@ -141,6 +144,13 @@ def btm_section(runner: Callable = None) -> Section:
     # Absolute path on purpose: a security tool must not let a `sfltool`
     # planted earlier in PATH hijack the scan (and the bare name can also hang).
     rc, out = runner(["/usr/bin/sfltool", "dumpbtm"])
-    findings = [] if rc != 0 else [_item_finding(i) for i in parse_dumpbtm(out)]
-    return Section(key="btm", title="Login Items and background items",
-                   explanation=BTM_EXPLANATION, findings=findings)
+    section = Section(key="btm", title="Login Items and background items",
+                      explanation=BTM_EXPLANATION, findings=[])
+    if rc != 0:
+        # sfltool itself succeeds (rc 0) even with no items, so a non-zero code
+        # is a real failure (e.g. denied) — mark it skipped, not empty, so it
+        # doesn't read as "nothing is set to run."
+        section.skipped = "sfltool dumpbtm failed (rc={}) — results may be incomplete".format(rc)
+    else:
+        section.findings = [_item_finding(i) for i in parse_dumpbtm(out)]
+    return section

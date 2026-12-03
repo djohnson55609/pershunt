@@ -90,6 +90,16 @@ SAMPLE = """\
                 Flags: [  ] (0)
           Disposition: [enabled, allowed, visible, notified] (0xb)
            Identifier: com.apple.helper
+
+ #4:
+                 UUID: 66666666-6666-6666-6666-666666666666
+                 Name: Signed Helper
+       Developer Name: (null)
+      Team Identifier: APPLE12345
+                 Type: developer (0x20)
+                Flags: [  ] (0)
+          Disposition: [enabled, allowed, visible, notified] (0xb)
+           Identifier: com.vendor.helper
 """
 
 
@@ -98,10 +108,10 @@ class ParseTests(unittest.TestCase):
         self.items = parse_dumpbtm(SAMPLE)
 
     def test_parse_multiple_uid_blocks(self):
-        self.assertEqual([i.uid for i in self.items], ["-2", "0", "501", "501", "501"])
+        self.assertEqual([i.uid for i in self.items], ["-2", "0", "501", "501", "501", "501"])
 
     def test_item_count(self):
-        self.assertEqual(len(self.items), 5)
+        self.assertEqual(len(self.items), 6)
 
     def test_fields_captured(self):
         daemon = self.items[1]
@@ -126,7 +136,7 @@ class ParseTests(unittest.TestCase):
         # "Embedded Item Identifiers" and its "#1: ..." child are not fields,
         # and the child must not start a new item.
         self.assertNotIn("Embedded Item Identifiers", self.items[0].fields)
-        self.assertEqual(len(self.items), 5)
+        self.assertEqual(len(self.items), 6)
 
 
 class HelperTests(unittest.TestCase):
@@ -157,9 +167,14 @@ class FlagTests(unittest.TestCase):
     def test_no_developer_flagged(self):
         self.assertIn(cb.FLAG_NO_DEVELOPER, self.flags_for("SneakyThing"))
 
-    def test_apple_item_not_flagged(self):
-        # com.apple.helper has a null developer but an Apple identifier.
-        self.assertNotIn(cb.FLAG_NO_DEVELOPER, self.flags_for("com.apple.helper"))
+    def test_spoofed_apple_name_still_flagged(self):
+        # A com.apple.* Identifier is self-reported and must NOT suppress the
+        # flag — an attacker would just name their item com.apple.something.
+        self.assertIn(cb.FLAG_NO_DEVELOPER, self.flags_for("com.apple.helper"))
+
+    def test_null_dev_with_team_not_flagged(self):
+        # A Team Identifier is real signer info, so its presence clears it.
+        self.assertNotIn(cb.FLAG_NO_DEVELOPER, self.flags_for("Signed Helper"))
 
     def test_named_developer_not_flagged(self):
         self.assertNotIn(cb.FLAG_NO_DEVELOPER, self.flags_for("Example Corp"))
@@ -188,9 +203,15 @@ class SectionTests(unittest.TestCase):
     def test_failure_empty_section(self):
         self.assertEqual(self.section("", rc=127).findings, [])
 
+    def test_failure_sets_skipped(self):
+        # A failed dump must not read as "clean" — it's skipped, not empty.
+        s = self.section("", rc=127)
+        self.assertTrue(s.skipped)
+        self.assertIn("sfltool", s.skipped)
+
     def test_finding_fields(self):
         s = self.section(SAMPLE)
-        self.assertEqual(len(s.findings), 5)
+        self.assertEqual(len(s.findings), 6)
         sneaky = [f for f in s.findings if f.name == "SneakyThing"][0]
         self.assertEqual(sneaky.source, "Background Task Management (UID 501)")
         self.assertEqual(sneaky.trigger, "login item")
