@@ -115,6 +115,57 @@ class DiffTests(unittest.TestCase):
         self.assertEqual(diff.changed, [])
 
 
+class DuplicateIdentityTests(unittest.TestCase):
+    # Two BTM items can share (location, source, name) because Name/Identifier
+    # are attacker-controlled — a new one must not be silently dropped.
+    def btm(self, name, program, src="Background Task Management (UID 501)"):
+        return Finding(location="btm", source=src, name=name, program=program)
+
+    def data(self, findings):
+        return snapshot_data([Section("btm", "Login Items", "", findings)])
+
+    def test_duplicate_identity_added_item_surfaces(self):
+        old = self.data([self.btm("Updater", "/Applications/Real.app")])
+        new = self.data([self.btm("Updater", "/Applications/Real.app"),
+                         self.btm("Updater", "/tmp/evil")])
+        diff = diff_snapshots(old, new)
+        added_programs = [f["program"] for f in diff.added]
+        self.assertIn("/tmp/evil", added_programs)
+        self.assertEqual(diff.removed, [])
+
+    def test_duplicate_identity_removed_item_surfaces(self):
+        old = self.data([self.btm("Updater", "/Applications/Real.app"),
+                         self.btm("Updater", "/tmp/evil")])
+        new = self.data([self.btm("Updater", "/Applications/Real.app")])
+        diff = diff_snapshots(old, new)
+        self.assertIn("/tmp/evil", [f["program"] for f in diff.removed])
+        self.assertEqual(diff.added, [])
+
+
+class EscapeAndShapeTests(unittest.TestCase):
+    def data(self, findings):
+        return snapshot_data([section(findings)])
+
+    def test_changed_field_values_escaped(self):
+        old = self.data([finding("a", trigger="at load (login)")])
+        new = self.data([finding("a", trigger="x\x1b[8m\nFORGED 0 added")])
+        out = format_diff(diff_snapshots(old, new), "b.json")
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\nFORGED", out)
+
+    def test_wrong_shape_finding_does_not_crash(self):
+        # A hand-edited / future-version snapshot: an extra key and a missing
+        # optional field on a removed finding must render, not raise TypeError.
+        old = {"version": 1, "sections": [{"key": "launchd", "title": "T",
+               "explanation": "", "skipped": "", "findings": [
+                   {"location": "l", "source": "s", "name": "ghost",
+                    "NEW_FIELD_v2": "x"}]}]}
+        new = snapshot_data([section([])])
+        out = format_diff(diff_snapshots(old, new), "b.json")  # must not raise
+        self.assertIn("ghost", out)
+        self.assertIn("1 removed", out)
+
+
 class FormatDiffTests(unittest.TestCase):
     def data(self, findings):
         return snapshot_data([section(findings)])

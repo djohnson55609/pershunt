@@ -115,6 +115,12 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cannot read snapshot", out)
 
+    def test_save_bad_path_exits_cleanly(self):
+        code, out = self.run_main("--only", "launchd", "--save-snapshot",
+                                  os.path.join(self.home, "no", "such", "dir", "s.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("cannot write snapshot", out)
+
     def test_save_and_diff_mutually_exclusive(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.run_main("--save-snapshot", "a", "--diff", "b")

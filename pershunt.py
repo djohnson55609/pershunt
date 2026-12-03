@@ -77,7 +77,11 @@ def main(argv: Optional[List[str]] = None, home: Optional[str] = None,
         sections.extend(CHECKS[name](home, signer, args.include_system))
 
     if args.save_snapshot:
-        n = snapshot.save_snapshot(sections, args.save_snapshot)
+        try:
+            n = snapshot.save_snapshot(sections, args.save_snapshot)
+        except snapshot.SnapshotError as e:
+            print("cannot write snapshot: {}".format(e))
+            return 1
         print("Saved snapshot of {} findings to {}".format(n, args.save_snapshot))
         return 0
 

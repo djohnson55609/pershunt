@@ -4,12 +4,15 @@ A single scan says what's set to run now; a baseline plus a later scan says
 what changed — and something new at startup is the clearest persistence signal.
 """
 
+import dataclasses
 import json
 from collections import namedtuple
 from typing import List
 
 from finding import Finding, Section
-from report import _format_finding
+from report import _clean, _format_finding
+
+_FINDING_FIELDS = {f.name for f in dataclasses.fields(Finding)}
 
 SNAPSHOT_VERSION = 1
 
@@ -35,8 +38,11 @@ def _all_findings(data: dict) -> List[dict]:
 
 def save_snapshot(sections: List[Section], path: str) -> int:
     data = snapshot_data(sections)
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
+    try:
+        with open(path, "w") as f:
+            json.dump(data, f, indent=2)
+    except OSError as e:
+        raise SnapshotError("cannot write {}: {}".format(path, e.strerror or e))
     return len(_all_findings(data))
 
 
@@ -61,25 +67,67 @@ def _material(f: dict) -> dict:
     return {k: f.get(k) for k in COMPARE_FIELDS}
 
 
+def _group_by_identity(findings: List[dict]) -> dict:
+    groups = {}
+    for f in findings:
+        groups.setdefault(_identity(f), []).append(f)
+    return groups
+
+
 def diff_snapshots(old_data: dict, new_data: dict) -> DiffResult:
-    old = {_identity(f): f for f in _all_findings(old_data)}
-    new = {_identity(f): f for f in _all_findings(new_data)}
-    added = [new[i] for i in new if i not in old]
-    removed = [old[i] for i in old if i not in new]
-    changed = [(old[i], new[i]) for i in new
-               if i in old and _material(old[i]) != _material(new[i])]
+    old_f = _all_findings(old_data)
+    new_f = _all_findings(new_data)
+    old = _group_by_identity(old_f)
+    new = _group_by_identity(new_f)
+    added, removed, changed = [], [], []
+
+    # Identities in new-first order, then old-only ones — stable and deduped.
+    for ident in list(dict.fromkeys([_identity(f) for f in new_f]
+                                    + [_identity(f) for f in old_f])):
+        o = old.get(ident, [])
+        n = new.get(ident, [])
+        if len(o) == 1 and len(n) == 1:
+            if _material(o[0]) != _material(n[0]):
+                changed.append((o[0], n[0]))
+            continue
+        # An identity shared by several findings (reachable in BTM, where the
+        # name is attacker-controlled) can't be matched 1:1, so match by value
+        # and never drop one. Pure add/remove (one side empty) falls here too.
+        unmatched = list(n)
+        unmatched_material = [_material(f) for f in n]
+        for of in o:
+            om = _material(of)
+            if om in unmatched_material:
+                i = unmatched_material.index(om)
+                unmatched.pop(i)
+                unmatched_material.pop(i)
+            else:
+                removed.append(of)
+        added.extend(unmatched)
     return DiffResult(added=added, removed=removed, changed=changed)
 
 
+def _finding_from_dict(d: dict) -> Finding:
+    # Build defensively: drop unknown keys (a future/hand-edited snapshot) and
+    # supply the required fields, so rendering a stored finding never raises.
+    kw = {k: v for k, v in d.items() if k in _FINDING_FIELDS}
+    for required in ("location", "source", "name"):
+        kw.setdefault(required, "")
+    return Finding(**kw)
+
+
 def _render(finding_dict: dict) -> List[str]:
-    return _format_finding(Finding(**finding_dict))
+    return _format_finding(_finding_from_dict(finding_dict))
 
 
 def _changed_lines(old: dict, new: dict) -> List[str]:
-    lines = ["  " + (new.get("name") or new.get("source", ""))]
+    # Every interpolated value is attacker-controlled plist/dump text, so it
+    # goes through _clean — the same escaping added/removed findings get.
+    lines = ["  " + _clean(new.get("name") or new.get("source", ""))]
     for field in COMPARE_FIELDS:
         if old.get(field) != new.get(field):
-            lines.append("    {}: {} -> {}".format(field, old.get(field), new.get(field)))
+            lines.append("    {}: {} -> {}".format(
+                field, _clean(str(old.get(field))), _clean(str(new.get(field)))))
     return lines
 
 
