@@ -91,3 +91,24 @@ class StartupFileTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HostileFileTests(Base):
+    def test_a_huge_file_is_not_read_but_changes_still_show(self):
+        path = self.write("big", b"")
+        os.truncate(path, contents.MAX_HASHED + 1)
+        before = contents.file_digest(path)
+        self.assertTrue(before.startswith("large "), before)
+        os.truncate(path, contents.MAX_HASHED + 2)
+        self.assertNotEqual(before, contents.file_digest(path))
+
+    def test_a_fifo_as_a_shell_file_does_not_hang_the_scan(self):
+        os.mkfifo(os.path.join(self.dir, ".zshrc"))
+        found = [f for f in shell_section(self.dir).findings if f.source.startswith(self.dir)]
+        self.assertTrue(found and found[0].error)
+
+    def test_an_oversized_plist_is_reported_not_loaded(self):
+        path = self.write("com.big.plist", b"<?xml")
+        os.truncate(path, 1 << 34)
+        found = cl.scan_launch_dir(self.dir, "user-launchagents", "user", signer)
+        self.assertIn("too large", found[0].error)

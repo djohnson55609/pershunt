@@ -8,7 +8,7 @@ import os
 import re
 from typing import Callable, List
 
-from contents import file_entries
+from contents import file_entries, open_regular
 from finding import Finding, Section
 from permissions import writable_by_others
 
@@ -122,6 +122,9 @@ def analyze_line(line: str) -> List[str]:
     return flags
 
 
+MAX_SHELL_FILE = 4 << 20
+
+
 def scan_file(path: str, runs_as: str, trigger: str,
               writable: Callable = writable_by_others) -> List[Finding]:
     """One Finding per suspicious line in `path`, plus a file-level finding if
@@ -129,8 +132,11 @@ def scan_file(path: str, runs_as: str, trigger: str,
     if not os.path.exists(path):
         return []
     try:
-        with open(path, "r", errors="replace") as f:
-            lines = f.read().splitlines()
+        with open_regular(path) as f:
+            data = f.read(MAX_SHELL_FILE + 1)
+        if len(data) > MAX_SHELL_FILE:
+            raise OSError("too large to examine")
+        lines = data.decode("utf-8", errors="replace").splitlines()
     except OSError as e:
         return [Finding(location="shell", source=path, name=os.path.basename(path),
                         runs_as=runs_as, error=str(e), flags=[FLAG_UNREADABLE])]

@@ -3,6 +3,10 @@
 import plistlib
 from xml.parsers.expat import ExpatError
 
+from contents import open_regular
+
+MAX_PLIST = 4 << 20  # real launchd plists are a few KB
+
 
 class PlistError(Exception):
     """Raised for any plist we can't use: unreadable, malformed, or wrong shape."""
@@ -10,8 +14,13 @@ class PlistError(Exception):
 
 def load_plist(path: str) -> dict:
     try:
-        with open(path, "rb") as f:
-            data = plistlib.load(f)  # detects XML vs binary by itself
+        with open_regular(path) as f:
+            raw = f.read(MAX_PLIST + 1)
+        if len(raw) > MAX_PLIST:
+            raise PlistError("too large to be a real plist")
+        data = plistlib.loads(raw)  # detects XML vs binary by itself
+    except PlistError:
+        raise
     except OSError as e:
         raise PlistError("cannot read file: {}".format(e.strerror or e))
     except (plistlib.InvalidFileException, ValueError, ExpatError) as e:
