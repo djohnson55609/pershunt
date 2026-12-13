@@ -8,6 +8,7 @@ import os
 import re
 from typing import Callable, List
 
+from contents import file_entries
 from finding import Finding, Section
 from permissions import writable_by_others
 
@@ -187,4 +188,5 @@ def shell_section(home: str) -> Section:
     for path, runs_as, trigger in _shell_files(home):
         findings.extend(scan_file(path, runs_as, trigger))
     return Section(key="shell", title="Shell startup files",
-                   explanation=SHELL_EXPLANATION, findings=findings)
+                   explanation=SHELL_EXPLANATION, findings=findings,
+                   files=file_entries([p for p, _, _ in _shell_files(home)]))

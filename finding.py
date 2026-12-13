@@ -20,6 +20,7 @@ class Finding:
     flags: List[str] = field(default_factory=list)
     error: str = ""          # set when the item couldn't be read
     detail: str = ""         # the offending line, for line-level findings
+    fingerprint: str = ""    # hash of what runs, see contents.py
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -34,6 +35,8 @@ class Section:
     explanation: str
     findings: List[Finding]
     skipped: str = ""        # non-empty = check couldn't run; the reason why
+    # Whole startup files, {path, fingerprint}: a change no line rule flags still shows.
+    files: List[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)

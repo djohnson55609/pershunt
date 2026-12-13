@@ -1,9 +1,11 @@
 """Check launchd jobs (LaunchAgents and LaunchDaemons) for persistence."""
 
 import os
+import stat
 import re
 from typing import Callable, List, Optional, Tuple
 
+from contents import digest, file_digest
 from finding import Finding, Section
 from permissions import replaceable_by_non_root
 from plists import PlistError, load_plist
@@ -211,6 +213,9 @@ def _finding_from_plist(path: str, plist: dict, location: str, runs_as: str,
 
     if finding.runs_as == "root" and _root_runs_writable_file(path, program, args, writable):
         finding.flags.append(FLAG_WRITABLE_NONROOT)
+    finding.fingerprint = digest(
+        path, label, program, args, file_digest(path),
+        [file_digest(p) for p in [program] + args if p and os.path.isabs(p)])
     return finding
 
 
@@ -226,7 +231,18 @@ def scan_launch_dir(directory: str, location: str, runs_as: str,
     findings = []
     for name in names:
         path = os.path.join(directory, name)
-        if not name.endswith(".plist") or not os.path.isfile(path):
+        if not name.endswith(".plist"):
+            continue
+        try:
+            # isfile() says False when permission is denied, hiding the item.
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                continue
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            findings.append(Finding(location=location, source=path, name=name,
+                                    runs_as=runs_as, error=str(e.strerror or e),
+                                    flags=[FLAG_UNREADABLE]))
             continue
         try:
             findings.append(_finding_from_plist(path, load_plist(path), location,
@@ -238,7 +254,8 @@ def scan_launch_dir(directory: str, location: str, runs_as: str,
                 "cannot examine: {}".format(type(e).__name__))
             findings.append(Finding(location=location, source=path, name=name,
                                     runs_as=runs_as, error=error,
-                                    flags=[FLAG_UNREADABLE]))
+                                    flags=[FLAG_UNREADABLE],
+                                    fingerprint=digest(path, file_digest(path))))
     return findings
 
 

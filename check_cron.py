@@ -10,6 +10,7 @@ from collections import namedtuple
 from typing import Callable, List, Optional, Tuple
 
 from check_shell import TEMP_PREFIXES, analyze_line
+from contents import digest, file_entries
 from finding import Finding, Section
 from permissions import writable_by_others
 
@@ -111,8 +112,9 @@ def run_crontab(args: List[str]) -> Tuple[int, str]:
     return result.returncode, result.stdout
 
 
-def user_crontab_jobs(runner: Callable = run_crontab) -> List[CronJob]:
-    rc, out = runner(["crontab", "-l"])
+def user_crontab_jobs(runner: Callable = run_crontab,
+                      listed: Tuple[int, str] = None) -> List[CronJob]:
+    rc, out = listed or runner(["crontab", "-l"])
     if rc != 0:
         return []  # no crontab for this user
     return parse_crontab(out)
@@ -145,7 +147,8 @@ def cron_section(home: str, runner: Callable = None,
     findings = []
 
     # The user's own crontab (one finding per job, flagged or not).
-    for job in user_crontab_jobs(runner):
+    rc, text = runner(["crontab", "-l"])
+    for job in user_crontab_jobs(listed=(rc, text)):
         findings.append(_job_finding(job, "crontab (current user)", "user", "crontab"))
 
     # System crontab and drop-in dir (a 6th field names the user).
@@ -174,8 +177,15 @@ def cron_section(home: str, runner: Callable = None,
                 trigger="periodic ({})".format(interval), runs_as="root",
                 flags=flags))
 
-    return Section(key="cron", title="Cron and scheduled jobs",
-                   explanation=CRON_EXPLANATION, findings=findings)
+    section = Section(key="cron", title="Cron and scheduled jobs",
+                      explanation=CRON_EXPLANATION, findings=findings,
+                      files=file_entries([SYSTEM_CRONTAB] + _dir_files(CRON_D_DIR)))
+    if rc == 0:
+        section.files.insert(0, {"path": "crontab (current user)",
+                                 "fingerprint": digest(text)})
+    elif rc != 1:  # 1 is "no crontab"; anything else means we don't know
+        section.skipped = "crontab -l did not run (rc={})".format(rc)
+    return section
 
 
 def _dir_files(directory: str) -> List[str]:
