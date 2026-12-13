@@ -161,6 +161,17 @@ class ScanLaunchDirTests(unittest.TestCase):
         self.assertEqual(findings[0].flags, [cl.FLAG_UNREADABLE])
         self.assertIn(cl.FLAG_TEMP_DIR, findings[1].flags)
 
+    def test_deeply_nested_label_does_not_hide_other_items(self):
+        # Any user process can drop this file; it must not take the scan down.
+        with open(os.path.join(self.dir, "aaa.plist"), "wb") as f:
+            f.write(b'<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key>'
+                    + b"<array>" * 3000 + b"</array>" * 3000 + b"</dict></plist>")
+        self.agent("com.example.real", ["/tmp/evil"])
+        findings = self.scan()
+        self.assertEqual([f.name for f in findings], ["aaa.plist", "com.example.real"])
+        self.assertEqual(findings[0].flags, [cl.FLAG_UNREADABLE])
+        self.assertIn(cl.FLAG_TEMP_DIR, findings[1].flags)
+
     def test_array_root_plist_is_unreadable(self):
         self.write("list.plist", ["/bin/sh"])
         f = self.only()

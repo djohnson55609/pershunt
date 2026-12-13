@@ -229,14 +229,16 @@ def scan_launch_dir(directory: str, location: str, runs_as: str,
         if not name.endswith(".plist") or not os.path.isfile(path):
             continue
         try:
-            plist = load_plist(path)
-        except PlistError as e:
+            findings.append(_finding_from_plist(path, load_plist(path), location,
+                                                runs_as, signer, check_labels,
+                                                writable))
+        except Exception as e:  # noqa: BLE001
+            # Whatever one file contains, it must not hide the others.
+            error = str(e) if isinstance(e, PlistError) else (
+                "cannot examine: {}".format(type(e).__name__))
             findings.append(Finding(location=location, source=path, name=name,
-                                    runs_as=runs_as, error=str(e),
+                                    runs_as=runs_as, error=error,
                                     flags=[FLAG_UNREADABLE]))
-            continue
-        findings.append(_finding_from_plist(path, plist, location, runs_as,
-                                            signer, check_labels, writable))
     return findings
 
 
