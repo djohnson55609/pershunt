@@ -6,9 +6,10 @@ single suspicious *line*, not a whole file.
 
 import os
 import re
+import shlex
 from typing import Callable, List
 
-from contents import file_entries, open_regular
+from contents import file_digest, file_entries, open_regular
 from finding import Finding, Section
 from permissions import writable_by_others
 
@@ -189,10 +190,68 @@ def _shell_files(home):
     return user + etc
 
 
+MAX_SOURCED = 50
+# The lexer is slow, so it only sees ordinary lines and so much of a file.
+MAX_LEXED_LINE = 4096
+MAX_LEXED_FILE = 256 << 10
+
+# A command can start after one of these words, or after ; & | ( ).
+_BEFORE_COMMAND = {"then", "else", "elif", "do", "if", "while", "until", "!",
+                   "{", "builtin", "command", "time"}
+
+
+def sourced_in(line: str, home: str) -> List[str]:
+    """The files one line loads, where the name can be read without running it."""
+    if len(line) > MAX_LEXED_LINE or ("." not in line and "source" not in line):
+        return []
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:  # an unfinished quote
+        return []
+    found = []
+    for i, word in enumerate(words):
+        if word not in ("source", "."):
+            continue
+        before = words[i - 1] if i else ""
+        if before and before not in _BEFORE_COMMAND and before.strip(";&|()"):
+            continue
+        rest = words[i + 1:i + 3]
+        if rest[:1] == ["--"]:
+            rest = rest[1:]
+        if not rest:
+            continue
+        target = rest[0]
+        for prefix in ("~/", "$HOME/", "${HOME}/"):
+            if target.startswith(prefix):
+                target = os.path.join(home, target[len(prefix):])
+                break
+        if os.path.isabs(target) and "$" not in target and "\0" not in target:
+            found.append(target)
+    return found
+
+
+def sourced_files(path: str, home: str) -> List[str]:
+    """Files that `path` loads. One level only; relative names and other
+    variables are left out."""
+    try:
+        with open_regular(path) as f:
+            text = f.read(MAX_LEXED_FILE).decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return [s for line in text.splitlines() for s in sourced_in(line.strip(), home)]
+
+
 def shell_section(home: str) -> Section:
     findings = []
     for path, runs_as, trigger in _shell_files(home):
         findings.extend(scan_file(path, runs_as, trigger))
+    startup = [p for p, _, _ in _shell_files(home)]
+    sourced = [s for p in startup for s in sourced_files(p, home)]
+    sourced = [s for s in dict.fromkeys(sourced) if s not in startup][:MAX_SOURCED]
     return Section(key="shell", title="Shell startup files",
                    explanation=SHELL_EXPLANATION, findings=findings,
-                   files=file_entries([p for p, _, _ in _shell_files(home)]))
+                   # A sourced file is listed even when absent: creating it is the change.
+                   files=file_entries(startup) + [
+                       {"path": p, "fingerprint": file_digest(p)} for p in sourced])

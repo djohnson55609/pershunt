@@ -162,6 +162,75 @@ class ScanFileTests(unittest.TestCase):
         self.assertEqual(scan_file(path, "user", "x", writable=FakeWritable()), [])
 
 
+class SourcedFileTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+
+    def write(self, name, text):
+        path = os.path.join(self.home, name)
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def fingerprinted(self):
+        return [e["path"] for e in shell_section(self.home).files
+                if e["path"].startswith(self.home)]
+
+    def test_fingerprints_a_sourced_file(self):
+        extra = self.write("extra.zsh", "true\n")
+        rc = self.write(".zshrc", "source ~/extra.zsh\n")
+        self.assertEqual(self.fingerprinted(), [rc, extra])
+
+    def test_understands_the_usual_forms(self):
+        names = ["a", "b", "c", "d", "e f"]
+        paths = [self.write(n, "true\n") for n in names]
+        rc = self.write(".zshrc", "\n".join([
+            ". $HOME/a",
+            "[ -f ~/b ] && source ~/b",
+            "if true; then . ${HOME}/c; fi",
+            "source %s  # comment" % os.path.join(self.home, "d"),
+            'source "$HOME/e f"',
+        ]))
+        self.assertEqual(self.fingerprinted(), [rc] + paths)
+
+    def test_lists_a_sourced_file_that_is_not_there_yet(self):
+        rc = self.write(".zshrc", "[ -f ~/.zshrc.local ] && source ~/.zshrc.local\n")
+        later = os.path.join(self.home, ".zshrc.local")
+        entries = {e["path"]: e["fingerprint"] for e in shell_section(self.home).files}
+        self.assertEqual(entries[later], "missing")
+        self.assertIn(rc, entries)
+
+    def test_reads_the_other_ways_of_writing_it(self):
+        x = self.write("x", "true\n")
+        spaced = os.path.join(self.home, "my dir")
+        for line, want in [
+                ('. "$HOME"/x', x), ("\\. ~/x", x), ("builtin source ~/x", x),
+                ("command . ~/x", x), ("(source ~/x)", x), ("if source ~/x; then", x),
+                ("*) source ~/x ;;", x), ("! source ~/x", x), ("source -- ~/x", x),
+                ('echo " #"; source ~/x', x), ("source ~/x>/dev/null", x),
+                ("source ~/my\\ dir", spaced)]:
+            self.assertEqual(cs.sourced_in(line, self.home), [want], line)
+
+    def test_an_unbalanced_quote_or_huge_line_is_skipped(self):
+        self.assertEqual(cs.sourced_in('source "~/x', self.home), [])
+        self.assertEqual(cs.sourced_in("source ~/x " + "a" * 100000, self.home), [])
+
+    def test_ignores_what_it_cannot_resolve(self):
+        self.write("a", "true\n")
+        rc = self.write(".zshrc", "\n".join([
+            "# source ~/a", "source $ZSH/oh-my-zsh.sh", "source a",
+            'echo "please source ~/a"', "source <(kubectl completion zsh)"]))
+        self.assertEqual(self.fingerprinted(), [rc])
+
+    def test_follows_one_level_and_lists_each_file_once(self):
+        self.write("deeper", "true\n")
+        first = self.write("first", "source ~/deeper\n")
+        rc = self.write(".zshrc", "source ~/first\nsource ~/first\nsource ~/.zshrc\n")
+        self.assertEqual(self.fingerprinted(), [rc, first])
+
+
 class ShellSectionTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
