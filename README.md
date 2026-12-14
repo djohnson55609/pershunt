@@ -93,7 +93,7 @@ Sample output, with the Lesson 1 test agent planted:
 
 Flags are hints, not verdicts: plenty of legitimate software trips one.
 
-### Locations scanned (Lessons 1–3)
+### Locations scanned
 
 | Section | Folder | Runs as |
 |---------|--------|---------|
@@ -124,6 +124,20 @@ decode/eval of hidden code, a `/dev/tcp` reverse shell, an override of an auth
 command (a fake `sudo`/`ssh`), a background launch, a `PATH` prepended with an
 unusual directory, a `source` from a temp/shared location, or a startup file
 writable by other users.
+
+Each startup file is also fingerprinted whole (in `--json` output), and so are
+the files it loads with a fully named `source` or `.` line, one level deep.
+[Menu Bar Security Monitor](https://github.com/djohnson55609/menu-bar-security)
+uses these to notice changes.
+
+## What I learned
+
+- **A signature describes the program, not the command.** `/bin/sh -c '…'`
+  shows as signed by Apple, whatever the script does.
+- **The scanner is a target.** One hostile plist could hide every other launch
+  item, and a huge file or a FIFO could stall a scan. Each needed its own fix.
+- **A list of what runs is only half the answer.** The command can stay the same
+  while the file behind it is rewritten, so contents have to be fingerprinted.
 
 ## Labs
 
