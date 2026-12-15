@@ -109,6 +109,15 @@ class UserCrontabJobsTests(unittest.TestCase):
 
 
 class CronSectionTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the machine's own cron files out: Linux has jobs in /etc/cron.d.
+        for name, value in (("SYSTEM_CRONTAB", "/no/such/crontab"),
+                            ("CRON_D_DIR", "/no/such/cron.d"),
+                            ("PERIODIC_DIRS", [])):
+            patcher = mock.patch.object(cc, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def section(self, crontab_text, rc=0, **kw):
         return cron_section("/Users/alice",
                             runner=runner_returning(rc, crontab_text), **kw)

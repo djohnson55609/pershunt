@@ -2,6 +2,7 @@ import os
 import plistlib
 import tempfile
 import unittest
+from unittest import mock
 
 import check_launchd as cl
 import contents
@@ -54,6 +55,21 @@ class LaunchFingerprintTests(Base):
             seen.add(self.fingerprint())
         self.assertEqual(len(seen), 4)
 
+    def test_refused_plist_is_reported_not_dropped(self):
+        # Simulated, so it also runs as root, which ignores chmod.
+        self.agent(["/usr/bin/true"])
+        real_stat = os.stat
+
+        def refuse_plists(path, *args, **kwargs):
+            if str(path).endswith(".plist"):
+                raise PermissionError(13, "Permission denied")
+            return real_stat(path, *args, **kwargs)
+
+        with mock.patch.object(os, "stat", refuse_plists):
+            findings = cl.scan_launch_dir(self.dir, "user-launchagents", "user", signer)
+        self.assertEqual([f.flags for f in findings], [[cl.FLAG_UNREADABLE]])
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores chmod")
     def test_folder_that_cannot_be_searched_is_not_reported_empty(self):
         self.agent(["/usr/bin/true"])
         os.chmod(self.dir, 0o600)
