@@ -20,6 +20,17 @@ then a check for it is added to the tool.
 | 5 | Login Items and background items | done |
 | 6 | Snapshots and diff | done |
 
+## Requirements
+
+macOS and Python 3.9 or newer (Apple's system `python3` is enough). There is
+nothing to install: it uses only the standard library.
+
+```bash
+git clone https://github.com/djohnson55609/pershunt.git
+cd pershunt
+python3 pershunt.py
+```
+
 ## Usage
 
 ```bash
@@ -201,3 +212,7 @@ or change the real system.
 - Authorization plugins
 - Browser extensions
 - TCC privacy permissions
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
