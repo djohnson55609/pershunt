@@ -204,6 +204,11 @@ python3 -m unittest -v
 Standard library only; runs on Apple's system Python 3.9. Tests never read
 or change the real system.
 
+The tests and a secret scan (Trivy) also run on every push in CI, defined in
+[`.gitea/workflows/tests.yml`](.gitea/workflows/tests.yml). That workflow is
+written for the self-hosted Gitea server I run at home, so it does not run on
+GitHub.
+
 ## Later ideas
 
 - Verify signatures (`codesign --verify`), not just describe them
